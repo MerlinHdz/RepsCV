@@ -171,6 +171,7 @@ function App() {
         : <WorkoutSelect onSelect={setSelectedMode} onBack={() => go({ name: 'dashboard' })} />)}
       {route.name === 'result' && route.sessionId && <ResultRoute key={route.sessionId}
         sessionId={route.sessionId} initial={resultCache} onDashboard={() => go({ name: 'dashboard' })}
+        onLeaderboard={() => go({ name: 'leaderboard' })}
         onHistory={() => go({ name: 'history' })} onNewWorkout={startWorkout} />}
     </div>
 

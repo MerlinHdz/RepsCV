@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DrawingUtils, FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { api, type ActiveWorkout, type Mode, type StartResponse, type WorkoutResult } from './api'
-import { poseFrame } from './poseFrame'
+import { poseFrame, previewFraming } from './poseFrame'
+import { useRepFeedback } from './useRepFeedback'
 import { endLabel, formatDuration, modeLabel } from './sessionUi'
 import './App.css'
 
@@ -15,11 +16,13 @@ type Props = {
 }
 
 type Update = {
-  type: string; rep_count?: number; phase?: string; tracking?: string
+  type: string; rep_count?: number; rep_accepted?: boolean; phase?: string; tracking?: string
   form_valid?: boolean; feedback?: string; elapsed_ms?: number
   remaining_ms?: number | null
   elbow_angle?: number | null; body_angle?: number | null; measured_side?: string | null
 }
+
+const framingGuide = 'Set your phone to the side. Keep your full body in view.'
 
 function workoutSocketUrl(id: number) {
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -42,15 +45,18 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
   const sequenceRef = useRef(0)
   const lastSentRef = useRef(0)
   const deadlineViewRef = useRef<number | null>(null)
+  const lastServerCount = useRef(resume?.rep_count ?? 0)
+  const cues = useRepFeedback()
   const [preparing, setPreparing] = useState(false)
   const [ready, setReady] = useState(false)
   const [connected, setConnected] = useState(false)
-  const [poseSeen, setPoseSeen] = useState(false)
+  const [framing, setFraming] = useState<ReturnType<typeof previewFraming>>('empty')
+  const poseSeen = framing !== 'empty'
   const [session, setSession] = useState<ActiveWorkout | StartResponse | null>(resume ?? null)
   const [working, setWorking] = useState(false)
   const [status, setStatus] = useState(resume ? 'Prepare camera to resume' : 'Camera is off')
   const [tracking, setTracking] = useState('Waiting for camera')
-  const [feedback, setFeedback] = useState('Place the camera to your side with your full body in view.')
+  const [feedback, setFeedback] = useState(framingGuide)
   const [reps, setReps] = useState(resume?.rep_count ?? 0)
   const [phase, setPhase] = useState('UNKNOWN')
   const [formValid, setFormValid] = useState(false)
@@ -141,6 +147,8 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
     try { socket = new WebSocket(workoutSocketUrl(id)) }
     catch { setStatus('Could not connect to Python'); return }
     socketRef.current = socket
+    cues.clearMark()
+    let synchronized = false
     socket.onopen = () => {
       setStatus('Connected to Python')
       setConnected(true)
@@ -148,6 +156,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
       sequenceRef.current = 0
     }
     socket.onmessage = (event) => {
+      if (finishedRef.current || socketRef.current !== socket || workoutIdRef.current !== id) return
       try {
         const data = JSON.parse(event.data) as Update & WorkoutResult
         if (data.type === 'workout_result') {
@@ -155,7 +164,16 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
           return
         }
         if (data.type === 'workout_update') {
-          setReps(data.rep_count ?? 0)
+          const count = data.rep_count
+          if (typeof count === 'number' && Number.isSafeInteger(count) && count >= lastServerCount.current) {
+            const previous = lastServerCount.current
+            lastServerCount.current = count
+            setReps(count)
+            // Older servers send totals only. Their first message on each socket is a snapshot.
+            const accepted = data.rep_accepted ?? (synchronized && count === previous + 1)
+            synchronized = true
+            if (accepted === true && count > previous) cues.confirm(count)
+          }
           setPhase(data.phase ?? 'UNKNOWN')
           setTracking(data.tracking ?? 'Unknown')
           setFormValid(Boolean(data.form_valid))
@@ -165,7 +183,11 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
             deadlineViewRef.current = Date.now() + data.remaining_ms
             setRemaining(data.remaining_ms)
           }
-        } else if (data.type === 'error') setFeedback(data.feedback ?? 'Invalid pose frame.')
+        } else if (data.type === 'error') {
+          setTracking('error')
+          setFormValid(false)
+          setFeedback(data.feedback ?? 'Invalid pose frame.')
+        }
       } catch { setFeedback('Invalid response from Python.') }
     }
     socket.onerror = () => setStatus('Python connection error')
@@ -215,7 +237,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
           setStatus('Camera disconnected')
           setFeedback('Reconnect your camera. A Max Set will be interrupted.')
           setReady(false)
-          setPoseSeen(false)
+          setFraming('empty')
           setConnected(false)
           if (workoutId !== null && mode === 'max_set') void pollMaxSetResult(workoutId)
         }
@@ -234,6 +256,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
       cameraActive.current = true
       setReady(true)
       setStatus('Camera ready')
+      setFeedback(framingGuide)
 
       let lastInference = 0
       let lastVideoTime = -1
@@ -251,7 +274,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
             lastVideoTime = video.currentTime
             const now = performance.now()
             const result = model.detectForVideo(video, now)
-            setPoseSeen(result.landmarks.length > 0)
+            setFraming(previewFraming(result.landmarks[0]))
             const canvas = canvasRef.current
             if (canvas) {
               if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth
@@ -281,7 +304,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
           setStatus('Pose model failed')
           setFeedback('Reload the page to restart camera tracking.')
           setReady(false)
-          setPoseSeen(false)
+          setFraming('empty')
           setConnected(false)
           if (workoutId !== null && mode === 'max_set') void pollMaxSetResult(workoutId)
           return
@@ -300,6 +323,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
 
   async function startWorkout() {
     if (!ready || !poseSeen || workingRef.current || finishedRef.current) return
+    cues.unlockAudio()
     const generation = sessionGeneration.current
     workingRef.current = true
     setWorking(true)
@@ -311,7 +335,8 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
         sessionStorage.setItem('repscv_workout_id', String(current.id))
         if (generation !== sessionGeneration.current) return
         setSession(current)
-        setReps(0)
+        lastServerCount.current = current.rep_count
+        setReps(current.rep_count)
         const remainingMs = (current as StartResponse).remaining_ms
         if (remainingMs !== null) {
           deadlineViewRef.current = Date.now() + remainingMs
@@ -335,19 +360,35 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
     finally { workingRef.current = false; setWorking(false) }
   }
 
+  function cameraBadge() {
+    if (preparing) return { label: 'Preparing camera…', tone: 'idle' }
+    if (!ready) return { label: 'Camera off', tone: 'idle' }
+    if (!session) return framing === 'framed'
+      ? { label: 'Ready to track', tone: 'ready' } : { label: 'Reposition camera', tone: 'adjust' }
+    if (!connected) return { label: status === 'Connecting to Python…' ? 'Connecting…' : 'Disconnected', tone: 'idle' }
+    if (tracking === 'Looking for pose') return { label: 'Finding pose…', tone: 'idle' }
+    if (tracking !== 'tracked') return { label: 'Reposition camera', tone: 'adjust' }
+    return formValid ? { label: 'Tracking ready', tone: 'ready' } : { label: 'Check form', tone: 'adjust' }
+  }
+  const badge = cameraBadge()
+  const showConfirmation = connected && cues.markedRep === reps
+
   return (
     <main className="detector">
       <header className="workout-heading">
-        <div><p className="eyebrow">Push-ups</p><h1>{modeLabel(mode)}</h1></div>
-        <span className="workout-stage">{session ? 'In progress' : 'Camera setup'}</span>
+        <div><p className="eyebrow">Push-ups · {session ? 'In progress' : 'Camera setup'}</p><h1>{modeLabel(mode)}</h1></div>
+        <label className="rep-cues">
+          <input type="checkbox" checked={cues.enabled} onChange={(event) => cues.setPreference(event.target.checked)} />
+          Sound &amp; haptics
+        </label>
       </header>
 
-      <div className="camera-frame">
+      <div className="camera-frame" data-rep-confirmed={showConfirmation || undefined}>
         <video ref={videoRef} autoPlay playsInline muted aria-label="Live camera" />
         <canvas ref={canvasRef} aria-hidden="true" />
-        {!ready && <div className="camera-placeholder"><span>Camera preview</span><small>Full body in frame · Side view</small></div>}
-        <span className={`camera-status${connected ? ' is-connected' : ''}`}>
-          <span aria-hidden="true" />{!ready ? 'Camera off' : !session ? 'Camera ready' : connected ? 'Connected' : 'Disconnected'}
+        {!ready && <div className="camera-placeholder"><span>Camera preview</span></div>}
+        <span className="camera-status" data-tone={badge.tone} role="status">
+          <span aria-hidden="true" />{badge.label}
         </span>
         <details className="workout-details">
           <summary>Details</summary>
@@ -364,7 +405,13 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
 
       <div className="workout-console">
         <section className="workout-metrics" aria-label="Live workout status">
-          <div className="workout-reps"><span>Valid reps</span><strong aria-live="polite" aria-atomic="true">{reps}</strong></div>
+          <div className="workout-reps">
+            <span>Valid reps</span>
+            <div className="rep-reading">
+              <strong ref={cues.numberRef} aria-live="polite" aria-atomic="true">{reps}</strong>
+              {showConfirmation && <span className="rep-check" aria-hidden="true">✓</span>}
+            </div>
+          </div>
           <div className="workout-time"><span>Elapsed</span><strong>{formatDuration(elapsed)}</strong></div>
           {mode === 'max_set' && <div className="workout-time countdown"><span>{reps === 0 ? 'First rep in' : 'Next rep in'}</span><strong>{remaining === null ? '—' : `${(remaining / 1000).toFixed(1)}s`}</strong></div>}
         </section>

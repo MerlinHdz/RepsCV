@@ -14,9 +14,17 @@ class WebSocketTests(ApiCase):
             response = self.pose(socket, 170)
             self.assertEqual(response["type"], "workout_update")
             self.assertEqual(response["rep_count"], 0)
+            self.assertFalse(response["rep_accepted"])
             socket.send_json(wire(frame(90), self.sequence - 1))
             self.assertEqual(socket.receive_json()["type"], "ignored")
-            self.assertEqual(self.rep(socket)["rep_count"], 1)
+            updates = [self.pose(socket, angle) for angle in [170] * 3 + [90] * 3 + [170] * 5]
+            self.assertEqual([u["rep_count"] for u in updates if u["rep_accepted"]], [1])
+            self.assertEqual(updates[-1]["rep_count"], 1)
+            self.assertFalse(updates[-1]["rep_accepted"])
+        with self.websocket(session_id) as resumed:
+            snapshot = self.pose(resumed, 170)
+            self.assertEqual(snapshot["rep_count"], 1)
+            self.assertFalse(snapshot["rep_accepted"])
         saved = self.post(f"/api/workouts/{session_id}/finish").json()
         self.assertEqual((saved["rep_count"], saved["xp_earned"]), (1, 10))
 
