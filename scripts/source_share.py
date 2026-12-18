@@ -1,5 +1,6 @@
 """Count first-party source in Git's tracked and untracked reviewable files."""
 
+import argparse
 from collections import defaultdict
 from pathlib import Path
 import subprocess
@@ -30,8 +31,17 @@ def source_files():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exclude-tests", action="store_true",
+                        help="Exclude test suites, fixtures and manual camera/HTTPS checks.")
+    args = parser.parse_args()
     totals = defaultdict(lambda: [0, 0])
     for language, path in source_files():
+        if args.exclude_tests and (
+            path.name.startswith("test_") or ".test." in path.name
+            or path.name in {"camera_test.html", "smoke_production.py"}
+        ):
+            continue
         data = path.read_bytes()
         totals[language][0] += len(data.decode("utf-8").splitlines())
         totals[language][1] += len(data)

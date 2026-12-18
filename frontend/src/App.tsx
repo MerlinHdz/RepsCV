@@ -4,6 +4,7 @@ import { api, type ActiveWorkout, type Mode, type User, type WorkoutResult } fro
 import { parseRoute, routeHash, type Route, type RouteName } from './route'
 import Auth from './screens/Auth'
 import Dashboard from './screens/Dashboard'
+import { Groups, GroupDetailScreen } from './screens/Groups'
 import History from './screens/History'
 import Leaderboard from './screens/Leaderboard'
 import Profile from './screens/Profile'
@@ -16,6 +17,7 @@ const NAV: { name: RouteName; label: string }[] = [
   { name: 'workout', label: 'Workout' },
   { name: 'history', label: 'History' },
   { name: 'leaderboard', label: 'Leaders' },
+  { name: 'groups', label: 'Groups' },
   { name: 'profile', label: 'Profile' },
 ]
 
@@ -25,6 +27,7 @@ function NavIcon({ name }: { name: RouteName }) {
     workout: 'M2 9v6m3-9v12m3-10v8m8-8v8m3-10v12m3-9v6M8 12h8',
     history: 'M4 4v5h5M4.5 9A8.5 8.5 0 1 1 3.5 14M12 7v5l3 2',
     leaderboard: 'M4 20v-7h5v7M10 20V4h5v16M16 20v-10h5v10M2 20h20',
+    groups: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2 20a7 6 0 0 1 14 0M16 4a3.5 3.5 0 0 1 0 7m1 3q5 1 5 6',
     profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7',
   }
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
@@ -123,7 +126,7 @@ function App() {
     setUser(account)
     updateActive(account.active_workout ?? null)
     if (account.active_workout?.mode === 'max_set') go({ name: 'workout' }, true)
-    else go({ name: 'dashboard' }, true)
+    else if (routeRef.current.name !== 'groups') go({ name: 'dashboard' }, true)
   }, [go, updateActive])
 
   const onResult = useCallback((saved: WorkoutResult) => {
@@ -163,6 +166,9 @@ function App() {
         onResume={() => go({ name: 'workout' })} onHistory={() => go({ name: 'history' })} onOpenWorkout={openWorkout} />}
       {route.name === 'history' && <History onStart={startWorkout} onOpenWorkout={openWorkout} />}
       {route.name === 'leaderboard' && <Leaderboard />}
+      {route.name === 'groups' && (route.groupId
+        ? <GroupDetailScreen key={route.groupId} id={route.groupId} user={user} onBack={() => go({ name: 'groups' })} />
+        : <Groups csrf={user.csrf_token} onOpen={groupId => go({ name: 'groups', groupId })} />)}
       {route.name === 'profile' && <Profile user={user} onUpdate={setUser} onLogout={logout} />}
       {route.name === 'workout' && (selectedMode || activeWorkout
         ? <PoseDetector key={selectedMode ?? activeWorkout?.id} mode={selectedMode ?? activeWorkout!.mode}

@@ -18,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from urllib.parse import urlsplit
+from backend import groups
 from backend.config import Settings
 from backend.rate_limit import AuthThrottle
 from backend.frontend import install_frontend
@@ -238,6 +239,42 @@ def create_app(database_url=None, clock=None, limits=None):
     def workouts(request: Request):
         user, _ = auth(request)
         return workout_history(session_factory, user.id)
+
+    def group_writer(request: Request):
+        user, login = auth(request)
+        csrf(request, login)
+        return user.id
+
+    @application.post("/api/groups", status_code=201)
+    def create_group(body: groups.CreateGroup, request: Request):
+        return groups.create_group(session_factory, group_writer(request), body, manager.clock.utcnow())
+
+    @application.post("/api/groups/join")
+    def join_group(body: groups.JoinGroup, request: Request):
+        return groups.join_group(session_factory, group_writer(request), body, manager.clock.utcnow())
+
+    @application.get("/api/groups")
+    def my_groups(request: Request):
+        user, _ = auth(request)
+        return groups.list_groups(session_factory, user.id)
+
+    @application.get("/api/groups/{group_id}")
+    def group_details(group_id: int, request: Request):
+        user, _ = auth(request)
+        return groups.group_details(session_factory, user.id, group_id)
+
+    @application.get("/api/groups/{group_id}/leaderboard")
+    def group_leaderboard(group_id: int, request: Request):
+        user, _ = auth(request)
+        return groups.group_leaderboard(session_factory, user.id, group_id, manager.clock.utcnow())
+
+    @application.post("/api/groups/{group_id}/leave")
+    def leave_group(group_id: int, request: Request):
+        return groups.leave_group(session_factory, group_writer(request), group_id)
+
+    @application.delete("/api/groups/{group_id}")
+    def delete_group(group_id: int, request: Request):
+        return groups.delete_group(session_factory, group_writer(request), group_id)
 
     @application.get("/api/dashboard")
     def dashboard(request: Request):

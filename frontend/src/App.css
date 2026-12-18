@@ -29,10 +29,36 @@
 .empty-card p { margin: 4px 0 16px; }
 
 /* Navigation */
-.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr); padding: 8px 7px calc(8px + env(safe-area-inset-bottom)); background: #11191bee; backdrop-filter: blur(18px); border-top: 1px solid var(--line); }
-.bottom-nav button { min-height: 52px; border: 0; border-radius: 12px; background: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .66rem; font-weight: 700; }
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 8px 7px calc(8px + env(safe-area-inset-bottom)); background: #11191bee; backdrop-filter: blur(18px); border-top: 1px solid var(--line); }
+.bottom-nav button { padding: 2px 0; min-height: 52px; border: 0; border-radius: 12px; background: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: .66rem; font-weight: 700; }
 .bottom-nav button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
 .bottom-nav svg { width: 22px; height: 22px; }
+
+/* Private groups */
+.groups-screen { max-width: 760px; margin: auto; overflow-wrap: anywhere; }
+.groups-screen .screen-heading h1 { font-size: clamp(2.25rem, 9vw, 4rem); letter-spacing: -.055em; line-height: 1.06; }
+.group-actions { margin-bottom: 20px; }
+.group-actions button { flex: 1; padding-inline: 6px; }
+.group-actions .button-outline { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+.group-card .workout-item-icon { font-size: 1.1rem; font-weight: 800; }
+.group-card .workout-item-main { gap: 4px; }
+.group-card .workout-item-main strong { font-size: 1.05rem; }
+.group-card .workout-item-main small { font-size: .8rem; }
+.group-card > :last-child { color: var(--accent); font-size: 1.3rem; }
+.groups-screen .text-action { min-height: 44px; }
+.week-banner.group-invite { padding: 14px 16px; }
+.group-invite > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.group-invite code { font: bold 1.05rem monospace; user-select: all; -webkit-user-select: all; }
+.group-invite button { padding: 0 14px; min-height: 44px; border: none; background: var(--accent); border-radius: 10px; color: var(--bg); font-weight: 800; }
+.group-tabs { display: flex; margin: 22px 0 14px; padding: 4px; border-radius: 14px; background: var(--surface); }
+.group-tabs button { min-height: 44px; flex: 1; font-size: .85rem; font-weight: 750; padding: 0 2px; border: none; border-radius: 10px; color: var(--muted); background: none; }
+.group-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.group-caption { margin: 0 0 14px; color: var(--muted); font-size: .84rem; }
+.groups-screen .leader-list { grid-template-columns: minmax(0, 1fr); }
+.groups-screen .leader-name strong { white-space: normal; }
+.groups-screen .leader-name small { flex: none; }
+.group-exit { margin-top: 24px; color: var(--danger); }
+.groups-screen .form-card [role="alert"] { color: var(--danger); }
 
 /* Dashboard */
 .streak { margin-bottom: 10px; padding: 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }

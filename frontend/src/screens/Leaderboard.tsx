@@ -1,12 +1,16 @@
-import { api, type LeaderboardEntry } from '../api'
+import { api, type LeaderboardEntry, type MaxSetEntry } from '../api'
 import { taiwanWeekLabel } from '../format'
 import { useResource } from '../useResource'
 
-function LeaderRow({ entry }: { entry: LeaderboardEntry }) {
+export function LeaderRow({ entry }: { entry: LeaderboardEntry | MaxSetEntry }) {
+  const top = entry.rank !== null && entry.rank <= 3
+  const weekly = 'weekly_xp' in entry
+  const score = weekly ? entry.weekly_xp : entry.rep_count
   return <li className={`leader-row ${entry.is_current_user ? 'is-you' : ''}`}>
-    <span className={`rank-mark rank-${entry.rank <= 3 ? entry.rank : 'other'}`}>{entry.rank <= 3 ? `#${entry.rank}` : entry.rank}</span>
+    <span className={`rank-mark rank-${top ? entry.rank : 'other'}`}>{top ? `#${entry.rank}` : entry.rank ?? '—'}</span>
     <span className="leader-name"><strong>{entry.username}</strong>{entry.is_current_user && <small>You</small>}</span>
-    <strong className="leader-xp">{entry.weekly_xp.toLocaleString()} <small>XP</small></strong>
+    <strong className="leader-xp">{score === null ? <small>No record</small>
+      : <>{score.toLocaleString()} <small>{weekly ? 'XP' : score === 1 ? 'rep' : 'reps'}</small></>}</strong>
   </li>
 }
 
