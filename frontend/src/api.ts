@@ -14,6 +14,9 @@ export type DashboardSummary = {
   weekly_xp: number
   total_pushups: number
   max_set_personal_best: number | null
+  current_streak_days: number
+  active_today: boolean
+  activity_days: { date: string; active: boolean }[]
   recent_workouts: WorkoutResult[]
   week_start: string
   week_end: string

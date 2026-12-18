@@ -1,4 +1,5 @@
 import { api, type ActiveWorkout, type User } from '../api'
+import ActivityStreak from '../components/ActivityStreak'
 import WorkoutItem from '../components/WorkoutItem'
 import { taiwanWeekLabel } from '../format'
 import { useResource } from '../useResource'
@@ -40,6 +41,7 @@ export default function Dashboard({ user, activeWorkout, onStart, onHistory, onR
       {error && <div className="error-card" role="alert"><p>Could not load your dashboard: {error}</p><button type="button" onClick={retry}>Try again</button></div>}
       {data && <>
         <div className="section-heading"><div><p className="eyebrow">The numbers</p><h2>Your progress</h2></div></div>
+        <ActivityStreak summary={data} />
         <div className="stat-grid">
           <div className="stat-card stat-card-primary"><span>Lifetime XP</span><strong>{data.lifetime_xp.toLocaleString()}</strong><small>earned from finished workouts</small></div>
           <div className="stat-card"><span>This week</span><strong>{data.weekly_xp.toLocaleString()} <small>XP</small></strong><small>{taiwanWeekLabel(data.week_start, data.week_end)} · Taipei</small></div>

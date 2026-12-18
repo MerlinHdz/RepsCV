@@ -29,7 +29,10 @@ vi.mock('./PoseDetector', () => ({ default: ({ mode, resume, onSessionStarted, o
 const user = { id: 1, username: 'student', department: null, csrf_token: 'csrf', active_workout: null }
 const result: WorkoutResult = { type: 'workout_result', session_id: 7, mode: 'max_set', status: 'completed',
   rep_count: 3, duration_ms: 65000, xp_earned: 30, new_personal_best: true, completed_at: '2026-11-11T00:00:00Z' }
-const dashboard = { username: 'student', lifetime_xp: 30, weekly_xp: 30, total_pushups: 3,
+const activity_days = [5, 6, 7, 8, 9, 10, 11].map(day => ({
+  date: `2026-11-${String(day).padStart(2, '0')}`, active: false,
+}))
+const dashboard = { current_streak_days: 0, active_today: false, activity_days, username: 'student', lifetime_xp: 30, weekly_xp: 30, total_pushups: 3,
   max_set_personal_best: 3, recent_workouts: [result], week_start: '2026-11-08T16:00:00Z',
   week_end: '2026-11-15T16:00:00Z', timezone: 'Asia/Taipei' as const }
 const leaderboard = { period: 'weekly' as const, week_start: dashboard.week_start,
@@ -90,10 +93,24 @@ test('empty dashboard and history have useful actions', async () => {
   vi.mocked(api.history).mockResolvedValue([])
   render(<App />)
   await screen.findByText('No sessions yet')
+  expect(screen.getByText('0 days')).toBeTruthy()
+  expect(screen.getByText(/to start your streak/)).toBeTruthy()
+  expect(screen.getAllByRole('img', { name: /inactive/ })).toHaveLength(7)
   fireEvent.click(screen.getByRole('button', { name: 'History' }))
   await screen.findByText('No workouts recorded')
   fireEvent.click(screen.getByRole('button', { name: 'Start a workout' }))
   expect(screen.getByText(/Pick your/)).toBeTruthy()
+})
+
+test('yesterday keeps the server streak visible until today is complete', async () => {
+  vi.mocked(api.dashboard).mockResolvedValue({
+    ...dashboard, current_streak_days: 9,
+    activity_days: activity_days.map(day => ({ ...day, active: day.date !== '2026-11-11' })),
+  })
+  render(<App />)
+  await screen.findByText('9 days')
+  expect(screen.getByText(/to keep your streak/)).toBeTruthy()
+  expect(screen.getByLabelText('2026-11-11 inactive')).toBeTruthy()
 })
 
 test('dashboard error can be retried', async () => {
@@ -115,7 +132,14 @@ test('completed result is a dedicated screen with paths back into the app', asyn
   expect(screen.getByText('1:05')).toBeTruthy()
   expect(screen.getByText('30')).toBeTruthy()
   expect(screen.getByRole('button', { name: /View history/ })).toBeTruthy()
+  vi.mocked(api.dashboard).mockResolvedValue({
+    ...dashboard, current_streak_days: 1, active_today: true,
+    activity_days: activity_days.map(day => ({ ...day, active: day.date === '2026-11-11' })),
+  })
   fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
+  await screen.findByText('1 day')
+  expect(screen.getByText('Today’s activity is complete.')).toBeTruthy()
+  expect(screen.getByLabelText('2026-11-11 completed')).toBeTruthy()
   await screen.findByText('Your progress')
   expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeTruthy()
 })
