@@ -20,6 +20,21 @@ Use Safari on iPhone or Chrome on Android as a starting point. A stable internet
 connection is required for live counting. Tracking depends on lighting, framing,
 and how clearly the camera can see your body.
 
+## Private groups
+
+Open **Groups** to create a group or join with a code. Names accept 1–60
+printable characters after trimming. Each group gets a random 16-character
+hexadecimal code (64 bits). Spaces, hyphens and letter case are ignored on
+entry. Any member can copy the code, so share it only with intended members.
+
+Weekly XP follows the same Taipei week as the global leaderboard. Max Set
+shows lifetime personal bests. Both include qualifying results before joining.
+Ties share a rank. Members without a positive Max Set record appear unranked.
+Reopen the group to refresh standings after someone else works out.
+Members can leave and rejoin. Only the owner can delete a group. Startup
+adds the groups and group_memberships tables to existing databases. Deletion
+removes the group and its memberships while preserving all workout records.
+
 ## Features
 
 - **Live tracking:** camera preview, skeleton overlay, server-counted reps, and form feedback.
@@ -34,7 +49,7 @@ Registration and Profile use the same optional department dropdown, served by
 `GET /api/departments`. Python validates selections and stores the short code
 (for example, `CS`); clearing a selection stores `NULL`.
 
-Existing databases need no schema change or reset. On startup (or when running
+The department conversion requires no schema change or reset. On startup (or when running
 `python -m backend.init_db`), an idempotent transaction converts known department
 codes, exact full names, and dropdown labels to canonical codes, ignoring case
 and extra whitespace. Blank entries become `NULL`. Unrecognized text is retained
@@ -186,11 +201,16 @@ Additional checks from the repository root:
 ```sh
 uv run python scripts/smoke_production.py
 python3 scripts/source_share.py
+python3 scripts/source_share.py --exclude-tests
 ```
 
 The smoke test uses a disposable local HTTPS server, certificate, and database;
-it requires OpenSSL. The source-share script reports first-party source lines
-and bytes, excluding dependencies and generated output.
+it requires OpenSSL. The source-share script uses `git ls-files --cached
+--others --exclude-standard` to include tracked files and untracked additions
+under review. It counts physical lines and raw bytes in Python, JS (including
+MJS and JSX), TypeScript (including TSX), HTML and CSS, excluding dependencies
+and build output. The second command also excludes `test_*`, `*.test.*`,
+`camera_test.html` and `smoke_production.py`.
 
 ## Project structure
 

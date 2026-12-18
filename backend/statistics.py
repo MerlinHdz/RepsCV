@@ -105,39 +105,46 @@ def dashboard(session_factory, user: User, now_utc: datetime) -> dict:
         }
 
 
-def weekly_leaderboard(session_factory, current_user_id: int, now_utc: datetime) -> dict:
-    week_start, week_end = taiwan_week_bounds(now_utc)
-    with session_factory() as db:
-        weekly_totals = (select(
-            XPTransaction.user_id.label("user_id"),
-            func.sum(XPTransaction.amount).label("total"),
-        ).where(XPTransaction.created_at >= week_start,
-                XPTransaction.created_at < week_end)
-         .group_by(XPTransaction.user_id).subquery())
-        xp = func.coalesce(weekly_totals.c.total, 0).label("weekly_xp")
-        rows = db.execute(select(User.id, User.username, xp)
-                          .outerjoin(weekly_totals, weekly_totals.c.user_id == User.id)
-                          .order_by(xp.desc(), User.username.asc(), User.id.asc())).all()
-
+def ranked_entries(rows, current_user_id: int, metric: str) -> list[dict]:
+    """Rows arrive in descending score order. Ties share a rank, missing PBs have none."""
     entries = []
-    last_xp = None
-    current_rank = None
-    for position, (user_id, username, total) in enumerate(rows, start=1):
-        amount = int(total)
-        if amount != last_xp:
-            rank = position
-            last_xp = amount
-        is_current = user_id == current_user_id
-        if is_current:
-            current_rank = rank
-        entries.append({"rank": rank, "user_id": user_id,
-                        "username": username, "weekly_xp": amount,
-                        "is_current_user": is_current})
+    previous = rank = None
+    for position, (user_id, username, score) in enumerate(rows, start=1):
+        if score != previous:
+            rank = position if score is not None else None
+            previous = score
+        entries.append({
+            "rank": rank, "user_id": user_id, "username": username,
+            metric: score, "is_current_user": user_id == current_user_id,
+        })
+    return entries
+
+
+def weekly_standings(db, current_user_id: int, now_utc: datetime, member_ids=None) -> dict:
+    week_start, week_end = taiwan_week_bounds(now_utc)
+    totals = (select(XPTransaction.user_id, func.sum(XPTransaction.amount).label("total"))
+              .where(XPTransaction.created_at >= week_start, XPTransaction.created_at < week_end)
+              .group_by(XPTransaction.user_id))
+    if member_ids is not None:
+        totals = totals.where(XPTransaction.user_id.in_(member_ids))
+    weekly = totals.subquery()
+    xp = func.coalesce(weekly.c.total, 0)
+    query = (select(User.id, User.username, xp)
+             .outerjoin(weekly, weekly.c.user_id == User.id)
+             .order_by(xp.desc(), User.username, User.id))
+    if member_ids is not None:
+        query = query.where(User.id.in_(member_ids))
+    entries = ranked_entries(db.execute(query), current_user_id, "weekly_xp")
     return {
         "period": "weekly",
         "week_start": iso(week_start),
         "week_end": iso(week_end),
         "timezone": "Asia/Taipei",
-        "current_user_rank": current_rank,
+        "current_user_rank": next((e["rank"] for e in entries if e["is_current_user"]), None),
         "entries": entries,
     }
+
+
+def weekly_leaderboard(session_factory, current_user_id: int, now_utc: datetime) -> dict:
+    with session_factory() as db:
+        return weekly_standings(db, current_user_id, now_utc)

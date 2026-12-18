@@ -7,6 +7,8 @@ vi.mock('./api', () => ({ api: {
   me: vi.fn(), register: vi.fn(), login: vi.fn(), logout: vi.fn(),
   history: vi.fn(), profile: vi.fn(), status: vi.fn(), dashboard: vi.fn(), leaderboard: vi.fn(),
   departments: vi.fn(),
+  groups: vi.fn(), group: vi.fn(), createGroup: vi.fn(), joinGroup: vi.fn(),
+  groupRankings: vi.fn(), leaveGroup: vi.fn(), deleteGroup: vi.fn(),
 } }))
 
 vi.mock('./PoseDetector', () => ({ default: ({ mode, resume, onSessionStarted, onResult }: {
@@ -207,4 +209,119 @@ test('refresh resumes an active Normal Workout from the server', async () => {
   await screen.findByText('Normal Workout in progress')
   fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
   await waitFor(() => expect(screen.getByText('Resume workout: 9')).toBeTruthy())
+})
+
+const crew = {
+  id: 7, name: 'Morning crew', role: 'owner' as const, member_count: 2, owner_id: 1,
+  created_at: dashboard.week_start, invite_code: 'ABCDEF0123456789',
+  members: [{ user_id: 2, username: 'peer' }, { user_id: 1, username: 'student' }],
+}
+
+function setupGroups(role: 'owner' | 'member' = 'owner') {
+  vi.mocked(api.groups).mockResolvedValue([])
+  vi.mocked(api.group).mockResolvedValue({ ...crew, role, owner_id: role === 'owner' ? 1 : 2 })
+  vi.mocked(api.groupRankings).mockResolvedValue({ weekly: leaderboard, max_set: [
+    { rank: 1, user_id: 2, username: 'peer', rep_count: 14, is_current_user: false },
+    { rank: null, user_id: 1, username: 'student', rep_count: null, is_current_user: true },
+  ] })
+}
+
+test('groups can retry, validate a name and wait for one successful creation before navigating', async () => {
+  setupGroups()
+  vi.mocked(api.groups).mockRejectedValueOnce(new Error('Offline'))
+  let finish!: (value: { id: number }) => void
+  vi.mocked(api.createGroup).mockReturnValue(new Promise(resolve => { finish = resolve }))
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Groups' }))
+  await screen.findByText('Offline')
+  fireEvent.click(screen.getByText('Try again'))
+  await screen.findByText('No groups yet')
+  fireEvent.click(screen.getByText('Create group'))
+  const name = screen.getByLabelText('Group name')
+  fireEvent.change(name, { target: { value: '   ' } })
+  fireEvent.click(screen.getByText('Create'))
+  expect(screen.getByText('Enter a group name.')).toBeTruthy()
+  expect(api.createGroup).not.toHaveBeenCalled()
+  fireEvent.change(name, { target: { value: '  Morning crew  ' } })
+  fireEvent.click(screen.getByText('Create'))
+  expect(screen.getByText('Saving…').hasAttribute('disabled')).toBe(true)
+  fireEvent.submit(name.closest('form')!)
+  expect(api.createGroup).toHaveBeenCalledExactlyOnceWith(crew.name, 'csrf')
+  expect(api.group).not.toHaveBeenCalled()
+  finish({ id: 7 })
+  await screen.findByText(crew.invite_code)
+  expect(window.location.hash).toBe('#/groups/7')
+})
+
+test('join normalizes pasted codes, handles failure and opens the returned membership', async () => {
+  setupGroups('member')
+  window.history.replaceState({}, '', '/groups')
+  vi.mocked(api.joinGroup).mockRejectedValueOnce(new Error('Invalid invitation')).mockResolvedValue({ id: 7 })
+  render(<App />)
+  fireEvent.click(await screen.findByText('Join group'))
+  fireEvent.change(screen.getByLabelText('Invitation code'), { target: { value: ' abcd-ef01 23456789 ' } })
+  fireEvent.click(screen.getByText('Join'))
+  await screen.findByText('Invalid invitation')
+  expect(api.joinGroup).toHaveBeenCalledExactlyOnceWith(crew.invite_code, 'csrf')
+  expect(api.group).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Join'))
+  await screen.findByText('Leave group')
+  expect(api.group).toHaveBeenCalledWith(7)
+})
+
+test('group card opens tied weekly standings, personal records and members with a copy fallback', async () => {
+  setupGroups()
+  window.history.replaceState({}, '', '/#/groups')
+  vi.mocked(api.groups).mockResolvedValue([crew])
+  render(<App />)
+  fireEvent.click(await screen.findByText('2 members · Owner'))
+  await screen.findByText(crew.invite_code)
+  expect(screen.getAllByText('#1')).toHaveLength(2)
+  expect(screen.getAllByText('XP')[0].parentElement?.textContent).toBe('30 XP')
+  expect(screen.getByText('student').closest('li')?.classList.contains('is-you')).toBe(true)
+  fireEvent.click(screen.getByText('Max Set'))
+  expect(screen.getByText('reps').parentElement?.textContent).toBe('14 reps')
+  expect(screen.getByText('No record').closest('li')?.textContent).toContain('student')
+  fireEvent.click(screen.getByText('Members'))
+  expect(screen.getByText('Owner').closest('li')?.textContent).toContain('student')
+  expect(screen.getByText('Member').closest('li')?.textContent).toContain('peer')
+  fireEvent.click(screen.getByText('Copy code'))
+  await screen.findByText(/copy it manually/)
+})
+
+test.each(['owner', 'member'] as const)('%s can cancel, retry and confirm only their permitted action', async role => {
+  setupGroups(role)
+  window.history.replaceState({}, '', '/groups/7')
+  const owner = role === 'owner'
+  const perform = owner ? api.deleteGroup : api.leaveGroup
+  vi.mocked(perform).mockRejectedValueOnce(new Error('Please retry')).mockResolvedValue({})
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  try {
+    render(<App />)
+    const button = await screen.findByText(owner ? 'Delete group' : 'Leave group')
+    expect(screen.queryByText(owner ? 'Leave group' : 'Delete group')).toBeNull()
+    fireEvent.click(button)
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(owner ? /keeps their workouts and XP/ : /rejoin/))
+    expect(perform).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await screen.findByText('Please retry')
+    expect(api.groups).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await screen.findByText('No groups yet')
+    expect(perform).toHaveBeenCalledWith(7, 'csrf')
+    expect(window.location.hash).toBe('#/groups')
+  } finally {
+    confirm.mockRestore()
+  }
+})
+
+test('unavailable group deep link shows no private data and offers a route back', async () => {
+  setupGroups()
+  vi.mocked(api.groupRankings).mockRejectedValue(new Error('Group unavailable'))
+  window.history.replaceState({}, '', '/groups/7')
+  render(<App />)
+  await screen.findByText('Group unavailable')
+  expect(screen.queryByText(crew.invite_code)).toBeNull()
+  fireEvent.click(screen.getByText('← All groups'))
+  await screen.findByText('No groups yet')
 })

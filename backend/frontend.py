@@ -17,8 +17,8 @@ def install_frontend(app, settings):
         if target.is_relative_to(root) and target.is_file():
             return FileResponse(target)
         parts = path.strip("/").split("/")
-        known = path.strip("/") in {"", "dashboard", "history", "leaderboard", "profile", "workout"}
-        result = len(parts) == 2 and parts[0] == "result" and parts[1].isdigit()
-        if (known or result) and (root / "index.html").is_file():
+        known = path.strip("/") in {"", "dashboard", "history", "leaderboard", "profile", "workout", "groups"}
+        detail = len(parts) == 2 and parts[0] in {"result", "groups"} and parts[1].isdigit()
+        if (known or detail) and (root / "index.html").is_file():
             return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
         raise HTTPException(404, "Not found")

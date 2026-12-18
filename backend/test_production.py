@@ -60,7 +60,7 @@ class ProductionTests(unittest.TestCase):
 
     def test_static_routes_api_boundaries_and_security_headers(self):
         with self.client() as client:
-            for path in ("/", "/dashboard", "/history", "/leaderboard", "/result/12"):
+            for path in ("/", "/dashboard", "/history", "/leaderboard", "/groups", "/groups/12", "/result/12"):
                 response = client.get(path)
                 self.assertIn("RepsCV production", response.text)
                 self.assertEqual(response.headers["x-content-type-options"], "nosniff")

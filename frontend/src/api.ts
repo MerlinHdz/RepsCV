@@ -30,6 +30,18 @@ export type WeeklyLeaderboard = {
   current_user_rank: number | null; entries: LeaderboardEntry[]
 }
 
+export type GroupSummary = {
+  id: number; name: string; role: 'owner' | 'member'; member_count: number
+}
+export type GroupDetail = GroupSummary & {
+  invite_code: string; owner_id: number; created_at: string
+  members: { user_id: number; username: string }[]
+}
+export type MaxSetEntry = {
+  rank: number | null; user_id: number; username: string; rep_count: number | null; is_current_user: boolean
+}
+export type GroupRankings = { weekly: WeeklyLeaderboard; max_set: MaxSetEntry[] }
+
 async function request<T>(path: string, method = 'GET', body?: unknown, csrfToken?: string): Promise<T> {
   const response = await fetch(path, {
     method, credentials: 'same-origin',
@@ -43,6 +55,13 @@ async function request<T>(path: string, method = 'GET', body?: unknown, csrfToke
 }
 
 export const api = {
+  groups: () => request<GroupSummary[]>('/api/groups'),
+  createGroup: (name: string, csrf: string) => request<{ id: number }>('/api/groups', 'POST', { name }, csrf),
+  joinGroup: (invite_code: string, csrf: string) => request<{ id: number }>('/api/groups/join', 'POST', { invite_code }, csrf),
+  group: (id: number) => request<GroupDetail>(`/api/groups/${id}`),
+  groupRankings: (id: number) => request<GroupRankings>(`/api/groups/${id}/leaderboard`),
+  leaveGroup: (id: number, csrf: string) => request(`/api/groups/${id}/leave`, 'POST', undefined, csrf),
+  deleteGroup: (id: number, csrf: string) => request(`/api/groups/${id}`, 'DELETE', undefined, csrf),
   departments: () => request<DepartmentOption[]>('/api/departments'),
   me: () => request<User>('/api/auth/me'),
   register: (username: string, password: string, department: string) =>
