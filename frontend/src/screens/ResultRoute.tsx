@@ -6,11 +6,12 @@ type Props = {
   sessionId: number
   initial: WorkoutResult | null
   onDashboard: () => void
+  onLeaderboard: () => void
   onHistory: () => void
   onNewWorkout: () => void
 }
 
-export default function ResultRoute({ sessionId, initial, onDashboard, onHistory, onNewWorkout }: Props) {
+export default function ResultRoute({ sessionId, initial, onDashboard, onLeaderboard, onHistory, onNewWorkout }: Props) {
   const [result, setResult] = useState<WorkoutResult | null>(initial?.session_id === sessionId ? initial : null)
   const [loading, setLoading] = useState(result === null)
   const [error, setError] = useState<string | null>(null)
@@ -34,5 +35,5 @@ export default function ResultRoute({ sessionId, initial, onDashboard, onHistory
 
   return <Results result={result?.session_id === sessionId ? result : null} loading={loading} error={error}
     onRetry={() => { setError(null); setLoading(true); setAttempt((value) => value + 1) }}
-    onDashboard={onDashboard} onHistory={onHistory} onNewWorkout={onNewWorkout} />
+    onDashboard={onDashboard} onLeaderboard={onLeaderboard} onHistory={onHistory} onNewWorkout={onNewWorkout} />
 }

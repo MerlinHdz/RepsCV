@@ -7,6 +7,18 @@ const LANDMARK_NAMES: Record<number, string> = {
   24: 'right_hip', 28: 'right_ankle',
 }
 
+// Preview guidance only. Python assesses form and counts after the workout starts.
+export function previewFraming(landmarks: Landmark[] | undefined) {
+  if (!landmarks?.length) return 'empty'
+  function inFrame(index: number) {
+    const point = landmarks?.[index]
+    return point && point.visibility >= 0.5 && (point.presence ?? point.visibility) >= 0.5
+      && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1
+  }
+  const sideInView = [[11, 13, 15, 23, 27], [12, 14, 16, 24, 28]].some((side) => side.every(inFrame))
+  return sideInView ? 'framed' : 'partial'
+}
+
 export function poseFrame(landmarks: Landmark[] | undefined, aspectRatio: number) {
   if (!landmarks) return { aspect_ratio: aspectRatio, landmarks: null }
   const points: Record<string, Landmark & { presence: number }> = {}

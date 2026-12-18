@@ -229,7 +229,8 @@ class WorkoutManager:
                                                   "landmarks": message["points"]}, now=now)
                 if result["tracking"] == "tracked":
                     runtime.last_good_mono = now
-                if result["reps"] > previous and runtime.mode == "max_set":
+                rep_accepted = result["reps"] > previous
+                if rep_accepted and runtime.mode == "max_set":
                     runtime.deadline_mono = now + self.limits.between_rep_seconds
                 with self.session_factory() as db:
                     row = db.get(WorkoutSession, session_id)
@@ -239,6 +240,7 @@ class WorkoutManager:
                     row.tracking_status = result["tracking"]
                     db.commit()
                 return {"type": "workout_update", "rep_count": result["reps"],
+                        "rep_accepted": rep_accepted,
                         "phase": result["state"], "tracking": result["tracking"],
                         "form_valid": result["form_valid"], "feedback": result["feedback"],
                         "elbow_angle": result["elbow_angle"], "body_angle": result["body_angle"],

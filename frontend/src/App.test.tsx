@@ -110,10 +110,12 @@ test('completed result is a dedicated screen with paths back into the app', asyn
   fireEvent.click(screen.getByRole('button', { name: /Max/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Mock finish' }))
   await screen.findByText('✦ New Max Set personal best')
+  expect(screen.getByRole('heading', { name: 'Workout complete' })).toBeTruthy()
+  expect(screen.getByText('Valid reps').nextElementSibling?.textContent).toBe('3')
   expect(screen.getByText('1:05')).toBeTruthy()
   expect(screen.getByText('30')).toBeTruthy()
   expect(screen.getByRole('button', { name: /View history/ })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: /Back to dashboard/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
   await screen.findByText('Your progress')
   expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeTruthy()
 })
@@ -129,8 +131,36 @@ test('interrupted result shows zero XP, and refresh loads a saved result', async
   fireEvent.click(screen.getByRole('button', { name: /Max/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Mock interruption' }))
   await screen.findByText(/This attempt earned no XP or personal best/)
+  expect(screen.getByRole('heading', { name: 'Set interrupted' })).toBeTruthy()
   expect(screen.queryByText('✦ New Max Set personal best')).toBeNull()
   expect(screen.getByText('0')).toBeTruthy()
+})
+
+test('results open the weekly leaderboard and an interrupted attempt cannot show award styling or a PB', async () => {
+  // A contradictory award field must never turn an interruption into a celebration.
+  vi.mocked(api.status).mockResolvedValue({ ...result, status: 'interrupted', completed_at: null })
+  window.history.replaceState({}, '', '/#/result/7')
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Set interrupted' })
+  expect(screen.getByText('XP earned').nextElementSibling?.textContent).toBe('0')
+  expect(document.querySelector('.result-xp-earned, .pb-banner')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Leaderboard' }))
+  await screen.findByText('Global leaderboard')
+  expect(api.leaderboard).toHaveBeenCalled()
+})
+
+test.each([
+  { ...result, rep_count: 0, xp_earned: 0, new_personal_best: false },
+  { ...result, mode: 'normal' as const },
+  { ...result, new_personal_best: false },
+])('saved $mode result with $rep_count reps only shows the awarded XP', async (saved) => {
+  vi.mocked(api.status).mockResolvedValue(saved)
+  window.history.replaceState({}, '', '/#/result/7')
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Workout complete' })
+  expect(screen.getByText('XP earned').nextElementSibling?.textContent).toBe(String(saved.xp_earned))
+  expect(document.querySelector('.pb-banner')).toBeNull()
+  if (!saved.xp_earned) expect(document.querySelector('.result-xp-earned')).toBeNull()
 })
 
 test('navigation warns before leaving an active Max Set', async () => {
