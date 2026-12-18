@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from backend.database import User, Workout, WorkoutSession, XPTransaction
-from backend.statistics import taiwan_week_bounds
+from backend.statistics import activity_streak, taiwan_week_bounds
 from backend.test_helpers import ApiCase
 
 
@@ -41,6 +41,104 @@ def add_user(factory, username):
         db.add(user)
         db.commit()
         return user.id
+
+
+class ActivityCalendarTests(unittest.TestCase):
+    def test_taiwan_midnight_and_new_year_with_naive_storage(self):
+        midnight = datetime(2026, 12, 31, 16, tzinfo=UTC)
+        before = midnight - timedelta(microseconds=1)
+        activity = activity_streak([before.replace(tzinfo=None), midnight], midnight)
+        self.assertEqual(activity["current_streak_days"], 2)
+        self.assertEqual(activity["activity_days"][-2:], [
+            {"date": "2026-12-31", "active": True},
+            {"date": "2027-01-01", "active": True},
+        ])
+
+    def test_leap_day_bridges_months(self):
+        march = datetime(2024, 3, 1, tzinfo=UTC)
+        february = datetime(2024, 2, 28, tzinfo=UTC)
+        leap_day = datetime(2024, 2, 29, tzinfo=UTC)
+        self.assertEqual(activity_streak([february, march], march)["current_streak_days"], 1)
+        streak = activity_streak([march, february, leap_day], march)
+        self.assertEqual(streak["current_streak_days"], 3)
+
+    def test_streak_can_exceed_visible_week(self):
+        now = datetime(2026, 12, 1, tzinfo=UTC)
+        activity = activity_streak([now - timedelta(days=i) for i in range(12)], now)
+        self.assertEqual(activity["current_streak_days"], 12)
+        self.assertEqual(len(activity["activity_days"]), 7)
+        self.assertTrue(all(day["active"] for day in activity["activity_days"]))
+
+
+class DashboardStreakTests(ApiCase):
+    def setUp(self):
+        super().setUp()
+        self.owner = self.register()["id"]
+        self.factory = self.app.state.session_factory
+
+    def dashboard(self):
+        response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_empty_then_multiple_workouts_today(self):
+        empty = self.dashboard()
+        self.assertEqual(empty["current_streak_days"], 0)
+        self.assertFalse(empty["active_today"])
+        self.assertFalse(any(day["active"] for day in empty["activity_days"]))
+        save_workout(self.factory, self.owner, self.clock.utcnow(), 1)
+        self.assertTrue(self.dashboard()["active_today"])
+        save_workout(self.factory, self.owner, self.clock.utcnow(), 4, "max_set")
+        self.assertEqual(self.dashboard()["current_streak_days"], 1)
+
+    def test_both_modes_yesterday_grace_reset_and_restart(self):
+        save_workout(self.factory, self.owner, self.clock.utcnow(), 1)
+        self.clock.advance(86400)
+        save_workout(self.factory, self.owner, self.clock.utcnow(), 3, "max_set")
+        self.clock.advance(86400)
+        save_workout(self.factory, self.owner, self.clock.utcnow(), 0)
+        today = self.dashboard()
+        self.assertFalse(today["active_today"])
+        self.assertEqual(today["current_streak_days"], 2)
+        self.clock.advance(86400)
+        self.assertEqual(self.dashboard()["current_streak_days"], 0)
+        save_workout(self.factory, self.owner, self.clock.utcnow(), 2)
+        self.assertEqual(self.dashboard()["current_streak_days"], 1)
+
+    def test_seven_dates_are_scoped_to_authenticated_account(self):
+        other = add_user(self.factory, "other")
+        now = self.clock.utcnow()
+        save_workout(self.factory, other, now, 10)
+        for offset in (1, 4, 6, 7):
+            save_workout(self.factory, self.owner, now - timedelta(days=offset), 1)
+        dashboard = self.dashboard()
+        self.assertEqual(dashboard["current_streak_days"], 1)
+        self.assertEqual(dashboard["activity_days"], [
+            {"date": f"2026-11-{day:02}", "active": day in (5, 7, 10)}
+            for day in range(5, 12)
+        ])
+
+    def test_unsaved_sessions_with_reps_do_not_qualify(self):
+        with self.factory.begin() as db:
+            for status in ("interrupted", "abandoned", "active"):
+                db.add(WorkoutSession(user_id=self.owner, status=status, mode="max_set",
+                                      started_at=self.clock.utcnow(), rep_count=5))
+        self.assertFalse(self.dashboard()["active_today"])
+
+    def test_repeat_finish_after_midnight_keeps_original_activity_date(self):
+        self.clock.base = datetime(2026, 12, 31, 15, 59, 58, tzinfo=UTC)
+        session_id = self.start()
+        with self.websocket(session_id) as socket:
+            self.rep(socket)
+        finish = f"/api/workouts/{session_id}/finish"
+        result = self.post(finish).json()
+        self.assertTrue(self.dashboard()["active_today"])
+        self.clock.advance(3)
+        self.assertEqual(self.post(finish).json(), result)
+        dashboard = self.dashboard()
+        self.assertFalse(dashboard["active_today"])
+        self.assertEqual(dashboard["current_streak_days"], 1)
+        self.assertEqual(dashboard["lifetime_xp"], 10)
 
 
 class StatisticsTests(ApiCase):

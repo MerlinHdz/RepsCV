@@ -5,7 +5,8 @@ statistics. SQLite stores UTC datetimes as naive values, so query boundaries
 are normalized to UTC before comparison.
 """
 
-from datetime import datetime, time, timedelta, timezone
+from collections.abc import Iterable
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -18,11 +19,37 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 UTC = timezone.utc
 
 
+def taiwan_date(timestamp: datetime) -> date:
+    """SQLite returns stored UTC timestamps without an offset."""
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    return timestamp.astimezone(TAIPEI).date()
+
+
+def activity_streak(completions: Iterable[datetime], now_utc: datetime) -> dict:
+    """Count consecutive active dates, allowing today to remain unfinished."""
+    today = taiwan_date(now_utc)
+    active = {taiwan_date(completed_at) for completed_at in completions}
+    one_day = timedelta(days=1)
+    cursor = today if today in active else today - one_day
+    streak = 0
+    while cursor in active:
+        streak += 1
+        cursor -= one_day
+
+    recent = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
+    return {
+        "current_streak_days": streak,
+        "active_today": today in active,
+        "activity_days": [
+            {"date": day.isoformat(), "active": day in active} for day in recent
+        ],
+    }
+
+
 def taiwan_week_bounds(now_utc: datetime) -> tuple[datetime, datetime]:
     """Return inclusive Monday and exclusive next Monday, both in UTC."""
-    if now_utc.tzinfo is None:
-        now_utc = now_utc.replace(tzinfo=UTC)
-    local_today = now_utc.astimezone(TAIPEI).date()
+    local_today = taiwan_date(now_utc)
     monday = local_today - timedelta(days=local_today.weekday())
     start_local = datetime.combine(monday, time.min, TAIPEI)
     return start_local.astimezone(UTC), (start_local + timedelta(days=7)).astimezone(UTC)
@@ -58,7 +85,14 @@ def dashboard(session_factory, user: User, now_utc: datetime) -> dict:
                                .where(Workout.user_id == user.id))
         personal_best = db.scalar(select(func.max(Workout.rep_count)).where(
             Workout.user_id == user.id, Workout.mode == "max_set", Workout.rep_count > 0))
+        completions = db.scalars(
+            select(Workout.completed_at)
+            .join(WorkoutSession, WorkoutSession.id == Workout.session_id)
+            .where(Workout.user_id == user.id, Workout.rep_count > 0,
+                   WorkoutSession.status == "completed")
+        )
         return {
+            **activity_streak(completions, now_utc),
             "username": user.username,
             "lifetime_xp": int(lifetime_xp),
             "weekly_xp": int(weekly_xp),
