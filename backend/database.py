@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import os
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, create_engine, event
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -57,7 +57,10 @@ class WorkoutSession(Base):
     __tablename__ = "workout_sessions"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    exercise_type: Mapped[str] = mapped_column(String(20), default="pushup")
+    exercise_type: Mapped[str] = mapped_column(
+        String(20), CheckConstraint("exercise_type IN ('pushup', 'squat')"),
+        default="pushup", server_default="pushup",
+    )
     mode: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(20), default="active")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -105,3 +108,32 @@ def make_database(url=None):
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=5000")
     return engine, sessionmaker(engine, expire_on_commit=False)
+
+
+def initialize_schema(engine):
+    """Upgrade pre-exercise SQLite files atomically, including both workout tables."""
+    with engine.begin() as connection:
+        # SQLite legacy mode does not automatically start transactions for DDL.
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        Base.metadata.create_all(connection)
+        inspector = inspect(connection)
+        for table in ("workout_sessions", "workouts"):
+            columns = {col["name"] for col in inspector.get_columns(table)}
+            if "exercise_type" not in columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE {table} ADD COLUMN exercise_type VARCHAR(20) "
+                    "NOT NULL DEFAULT 'pushup' CHECK (exercise_type IN ('pushup', 'squat'))"
+                )
+            # Never silently rewrite a populated or ambiguous exercise identifier.
+            invalid = connection.exec_driver_sql(
+                f"SELECT 1 FROM {table} WHERE exercise_type IS NULL "
+                "OR exercise_type NOT IN ('pushup', 'squat') LIMIT 1"
+            ).first()
+            if invalid:
+                raise ValueError(f"Invalid exercise in {table}. Check the database before startup.")
+        mismatch = connection.exec_driver_sql(
+            "SELECT 1 FROM workouts w JOIN workout_sessions s ON w.session_id = s.id "
+            "WHERE w.exercise_type != s.exercise_type LIMIT 1"
+        ).first()
+        if mismatch:
+            raise ValueError("Workout and session exercises disagree. Check the database before startup.")

@@ -11,18 +11,19 @@ vi.mock('./api', () => ({ api: {
   groupRankings: vi.fn(), leaveGroup: vi.fn(), deleteGroup: vi.fn(),
 } }))
 
-vi.mock('./PoseDetector', () => ({ default: ({ mode, resume, onSessionStarted, onResult }: {
-  mode: string; resume?: { id: number }; onSessionStarted: (session: { id: number; mode: 'normal' | 'max_set'; rep_count: number; status: string; started_at: string }) => void
+vi.mock('./PoseDetector', () => ({ default: ({ mode, exercise, resume, onSessionStarted, onResult }: {
+  exercise: 'pushup' | 'squat'; mode: string; resume?: { id: number }; onSessionStarted: (session: { id: number; mode: 'normal' | 'max_set'; rep_count: number; status: string; started_at: string }) => void
   onResult: (result: WorkoutResult) => void
 }) => <div>
+  <p>Selected: {exercise}</p>
   <p>Camera mode: {mode}</p>
   {resume && <p>Resume workout: {resume.id}</p>}
   <button onClick={() => onSessionStarted({ id: 1, mode: mode as 'normal' | 'max_set', rep_count: 0, status: 'active', started_at: '2026-11-11T00:00:00Z' })}>Mock start</button>
-  <button onClick={() => onResult({ type: 'workout_result', session_id: 1,
+  <button onClick={() => onResult({ type: 'workout_result', exercise, session_id: 1,
     mode: mode as WorkoutResult['mode'], status: 'completed', rep_count: 3,
     duration_ms: 65000, xp_earned: 30, new_personal_best: true,
     completed_at: '2026-11-11T00:00:00Z' })}>Mock finish</button>
-  <button onClick={() => onResult({ type: 'workout_result', session_id: 1,
+  <button onClick={() => onResult({ type: 'workout_result', exercise, session_id: 1,
     mode: mode as WorkoutResult['mode'], status: 'interrupted', rep_count: 3,
     duration_ms: 65000, xp_earned: 0, new_personal_best: false,
     completed_at: null })}>Mock interruption</button>
@@ -34,7 +35,7 @@ const result: WorkoutResult = { type: 'workout_result', session_id: 7, mode: 'ma
 const activity_days = [5, 6, 7, 8, 9, 10, 11].map(day => ({
   date: `2026-11-${String(day).padStart(2, '0')}`, active: false,
 }))
-const dashboard = { current_streak_days: 0, active_today: false, activity_days, username: 'student', lifetime_xp: 30, weekly_xp: 30, total_pushups: 3,
+const dashboard = { current_streak_days: 0, active_today: false, activity_days, total_squats: 0, squat_max_set_personal_best: null, username: 'student', lifetime_xp: 30, weekly_xp: 30, total_pushups: 3,
   max_set_personal_best: 3, recent_workouts: [result], week_start: '2026-11-08T16:00:00Z',
   week_end: '2026-11-15T16:00:00Z', timezone: 'Asia/Taipei' as const }
 const leaderboard = { period: 'weekly' as const, week_start: dashboard.week_start,
@@ -220,7 +221,10 @@ const crew = {
 function setupGroups(role: 'owner' | 'member' = 'owner') {
   vi.mocked(api.groups).mockResolvedValue([])
   vi.mocked(api.group).mockResolvedValue({ ...crew, role, owner_id: role === 'owner' ? 1 : 2 })
-  vi.mocked(api.groupRankings).mockResolvedValue({ weekly: leaderboard, max_set: [
+  vi.mocked(api.groupRankings).mockResolvedValue({ weekly: leaderboard, squat_max_set: [
+    { rank: 1, user_id: 1, username: 'student', rep_count: 8, is_current_user: true },
+    { rank: null, user_id: 2, username: 'peer', rep_count: null, is_current_user: false },
+  ], max_set: [
     { rank: 1, user_id: 2, username: 'peer', rep_count: 14, is_current_user: false },
     { rank: null, user_id: 1, username: 'student', rep_count: null, is_current_user: true },
   ] })
@@ -324,4 +328,60 @@ test('unavailable group deep link shows no private data and offers a route back'
   expect(screen.queryByText(crew.invite_code)).toBeNull()
   fireEvent.click(screen.getByText('← All groups'))
   await screen.findByText('No groups yet')
+})
+
+test('push-ups are selected by default and squats carry through to the Max Set result', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: /Start workout/ }))
+  expect(screen.getByText('Push-ups').getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByText('Squats'))
+  expect(screen.getByText('Squats').getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: /Max/ }))
+  expect(screen.getByText('Selected: squat')).toBeTruthy()
+  fireEvent.click(screen.getByText('Mock finish'))
+  expect(screen.getByText('Squats · Max Set')).toBeTruthy()
+  expect(document.querySelector('.pb-banner')?.textContent).toContain('Squats')
+})
+
+test('dashboard totals and history distinguish both exercises and legacy entries', async () => {
+  const squat = { ...result, session_id: 8, exercise: 'squat' as const, rep_count: 12 }
+  vi.mocked(api.dashboard).mockResolvedValue({ ...dashboard, total_squats: 17, squat_max_set_personal_best: 12 })
+  vi.mocked(api.history).mockResolvedValue([squat, result])
+  render(<App />)
+  const push = await screen.findByText('Total push-ups')
+  const leg = screen.getByText('Total squats')
+  expect(push.nextElementSibling?.textContent).toBe('3')
+  expect(leg.nextElementSibling?.textContent).toBe('17')
+  expect(push.parentElement?.textContent).toContain('Max Set PB · 3')
+  expect(leg.parentElement?.textContent).toContain('Max Set PB · 12')
+  fireEvent.click(screen.getByText('History'))
+  await screen.findByRole('button', { name: /View Squats · Max Set/ })
+  expect(screen.getByRole('button', { name: /View Push-ups · Max Set/ })).toBeTruthy()
+})
+
+test('resuming a squat session uses the saved choice and the missing squat PB is empty', async () => {
+  vi.mocked(api.me).mockResolvedValue({ ...user, active_workout: {
+    id: 5, mode: 'normal', exercise: 'squat', status: 'active', rep_count: 2, started_at: dashboard.week_start,
+  } })
+  render(<App />)
+  const card = await screen.findByText('Total squats')
+  expect(card.parentElement?.textContent).toContain('Max Set PB · —')
+  fireEvent.click(screen.getByText('Resume'))
+  expect(screen.getByText('Selected: squat')).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Exercise' })).toBeNull()
+})
+
+test('group Max Set switch preserves server order, missing records and combined weekly XP', async () => {
+  setupGroups()
+  window.history.replaceState({}, '', '/groups/7')
+  render(<App />)
+  fireEvent.click(await screen.findByText('Max Set'))
+  expect(screen.getByText('Push-ups').getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText('reps').parentElement?.textContent).toBe('14 reps')
+  fireEvent.click(screen.getByText('Squats'))
+  expect(screen.getByText('reps').parentElement?.textContent).toBe('8 reps')
+  expect(screen.getByText('No record').closest('li')?.textContent).toContain('peer')
+  fireEvent.click(screen.getByText('Weekly XP'))
+  expect(screen.getAllByText('XP')).toHaveLength(2)
+  expect(screen.queryByText('Squats')).toBeNull()
 })

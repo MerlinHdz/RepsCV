@@ -60,7 +60,8 @@ class LifecycleTests(ApiCase):
         self.register()
         session_id = self.start()
         self.assertEqual(self.post("/api/workouts/start", {"exercise": "pushup", "mode": "normal"}).status_code, 409)
-        self.assertEqual(self.post("/api/workouts/start", {"exercise": "squat", "mode": "normal"}).status_code, 422)
+        self.assertEqual(self.post("/api/workouts/start", {"exercise": "lunge", "mode": "normal"}).status_code, 422)
+        self.assertEqual(self.post("/api/workouts/start", {"exercise": "squat", "mode": "normal"}).status_code, 409)
         from fastapi.testclient import TestClient
         with TestClient(self.app) as second:
             registered = second.post("/api/auth/register", json={"username": "student_two", "password": "password123"})

@@ -9,9 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.sqlite import insert
 
-from backend.database import Group, GroupMembership, User, Workout, WorkoutSession
+from backend.database import Group, GroupMembership, User, Workout
 from backend.statistics import ranked_entries, weekly_standings
-from backend.workouts import iso
+from backend.workouts import iso, personal_bests
 
 
 class CreateGroup(BaseModel):
@@ -102,17 +102,16 @@ def group_leaderboard(factory, user_id, group_id, now):
         member_group(db, group_id, user_id)
         members = select(GroupMembership.user_id).where(GroupMembership.group_id == group_id)
         weekly = weekly_standings(db, user_id, now, members)
-        # Join only eligible results, retaining members with no personal best.
-        best = (select(Workout.user_id, func.max(Workout.rep_count).label("reps"))
-                .join(WorkoutSession, Workout.session_id == WorkoutSession.id)
-                .where(Workout.user_id.in_(members), Workout.mode == "max_set",
-                       Workout.rep_count > 0, WorkoutSession.status == "completed")
-                .group_by(Workout.user_id).subquery())
-        query = (select(User.id, User.username, best.c.reps)
-                 .outerjoin(best, best.c.user_id == User.id)
-                 .where(User.id.in_(members))
-                 .order_by(best.c.reps.desc(), User.username, User.id))
-        return {"weekly": weekly, "max_set": ranked_entries(db.execute(query), user_id, "rep_count")}
+        best = personal_bests().where(Workout.user_id.in_(members)).subquery()
+
+        def standings(exercise):
+            query = (select(User.id, User.username, best.c.reps)
+                     .outerjoin(best, (best.c.user_id == User.id) & (best.c.exercise_type == exercise))
+                     .where(User.id.in_(members))
+                     .order_by(best.c.reps.desc(), User.username, User.id))
+            return ranked_entries(db.execute(query), user_id, "rep_count")
+
+        return {"weekly": weekly, "max_set": standings("pushup"), "squat_max_set": standings("squat")}
 
 
 def leave_group(factory, user_id, group_id):

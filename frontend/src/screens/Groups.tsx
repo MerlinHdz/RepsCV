@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, type GroupDetail, type GroupRankings, type User } from '../api'
+import ExercisePicker from '../components/ExercisePicker'
+import { api, type Exercise, type GroupDetail, type GroupRankings, type User } from '../api'
 import { taiwanWeekLabel } from '../format'
 import { useResource } from '../useResource'
 import { LeaderRow } from './Leaderboard'
@@ -126,7 +127,9 @@ const tabs = ['Weekly XP', 'Max Set', 'Members'] as const
 
 function Standings({ group, rankings, userId }: { group: GroupDetail; rankings: GroupRankings; userId: number }) {
   const [tab, setTab] = useState<typeof tabs[number]>('Weekly XP')
-  const { weekly, max_set } = rankings
+  const [exercise, setExercise] = useState<Exercise>('pushup')
+  const { weekly } = rankings
+  const records = exercise === 'squat' ? rankings.squat_max_set : rankings.max_set
   const weeklyTab = tab === 'Weekly XP'
   return <>
     <div role="group" aria-label="Group views" className="group-tabs">
@@ -142,11 +145,12 @@ function Standings({ group, rankings, userId }: { group: GroupDetail; rankings: 
         </li>)}
       </ul>
       : <>
+        {!weeklyTab && <ExercisePicker value={exercise} onChange={setExercise} />}
         <p className="group-caption">{weeklyTab
           ? `${taiwanWeekLabel(weekly.week_start, weekly.week_end)} · Taipei time`
-          : max_set.some(row => row.rep_count !== null) ? 'Best completed Max Set · All time' : 'No Max Set records yet.'}</p>
+          : records.some(row => row.rep_count !== null) ? 'Best completed Max Set · All time' : 'No Max Set records yet.'}</p>
         <ol className="leader-list" aria-label={tab}>
-          {(weeklyTab ? weekly.entries : max_set).map(entry => <LeaderRow key={entry.user_id} entry={entry} />)}
+          {(weeklyTab ? weekly.entries : records).map(entry => <LeaderRow key={entry.user_id} entry={entry} />)}
         </ol>
       </>}
   </>

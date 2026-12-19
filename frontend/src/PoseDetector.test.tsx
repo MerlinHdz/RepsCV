@@ -88,7 +88,7 @@ test('counter, feedback, and Finish stay in one console; Finish submits once and
   expect((start as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(start)
   await screen.findByRole('button', { name: 'Finish workout' })
-  expect(api.start).toHaveBeenCalledWith('normal', 'csrf')
+  expect(api.start).toHaveBeenCalledWith('normal', 'csrf', 'pushup')
   act(() => {
     camera.sockets[0].open()
     camera.sockets[0].update({ type: 'workout_update', rep_count: 4, phase: 'UP', tracking: 'tracked',
@@ -330,4 +330,33 @@ test('preview guides framing and the live badge follows server tracking and form
   act(() => socket.update({ type: 'workout_update', rep_count: 0, tracking: 'tracked', form_valid: true }))
   expect(screen.getByText('Tracking ready')).toBeTruthy()
   expect(screen.queryByText('✓')).toBeNull()
+})
+
+test('squat setup sends knees and presents authoritative knee feedback', async () => {
+  const camera = cameraHarness()
+  render(<PoseDetector exercise="squat" mode="normal" csrfToken="csrf" onResult={vi.fn()} onBack={vi.fn()} />)
+  expect(screen.getByText(/Stand sideways.*hips, knees and feet/)).toBeTruthy()
+  const socket = await camera.start()
+  expect(api.start).toHaveBeenCalledWith('normal', 'csrf', 'squat')
+  expect(screen.getByText('Squats · In progress')).toBeTruthy()
+  camera.advanceFrame(1200, 1)
+  const sent = JSON.parse(socket.send.mock.calls[0][0])
+  expect(sent.points.left_knee).toBeTruthy()
+  expect(sent.points.left_elbow).toBeUndefined()
+  act(() => socket.update({ type: 'workout_update', phase: 'ASCENDING', rep_count: 0,
+    tracking: 'tracked', knee_angle: 119, feedback: 'Return to standing.' }))
+  expect(screen.getByText('Rising')).toBeTruthy()
+  expect(screen.getByText('119°')).toBeTruthy()
+  expect(screen.getByText('Return to standing.')).toBeTruthy()
+})
+
+test('failed squat start shows server feedback and allows retry without opening a socket', async () => {
+  const camera = cameraHarness()
+  vi.mocked(api.start).mockRejectedValueOnce(new Error('Storage unavailable'))
+  render(<PoseDetector exercise="squat" mode="normal" csrfToken="csrf" onResult={vi.fn()} onBack={vi.fn()} />)
+  await camera.prepare()
+  fireEvent.click(screen.getByText('Start workout'))
+  await screen.findByText('Storage unavailable')
+  expect(camera.sockets).toHaveLength(0)
+  expect(screen.getByText('Start workout').hasAttribute('disabled')).toBe(false)
 })

@@ -1,17 +1,17 @@
 # RepsCV
 
-**Track your push-ups. Save your progress. Make every rep count.**
+**Track push-ups and squats. Save your progress. Make every rep count.**
 
 [**Open RepsCV →**](https://repscv.onrender.com/)
 
-RepsCV is a mobile-first fitness web app that uses your camera to track push-ups
-and give live feedback. Complete workouts, earn XP, build your personal record,
-and see where you stand on the weekly leaderboard—all from your browser.
+RepsCV uses your phone camera to track push-ups and bodyweight squats
+with live feedback. Complete workouts, earn XP, beat your personal bests
+and see where you stand on the weekly leaderboard, all from your browser.
 
 ## Try it
 
 1. Open [repscv.onrender.com](https://repscv.onrender.com/) and create an account.
-2. Choose Push-ups and select Normal Workout or Max Set.
+2. Tap **Start workout**, choose **Push-ups** or **Squats**, then select Normal Workout or Max Set.
 3. Allow camera access and position your phone to the side, with your full body visible.
 4. Check the preview and tracking feedback, then start your workout.
 5. Finish your session and review your results, dashboard, and history.
@@ -27,8 +27,8 @@ printable characters after trimming. Each group gets a random 16-character
 hexadecimal code (64 bits). Spaces, hyphens and letter case are ignored on
 entry. Any member can copy the code, so share it only with intended members.
 
-Weekly XP follows the same Taipei week as the global leaderboard. Max Set
-shows lifetime personal bests. Both include qualifying results before joining.
+Weekly XP combines both exercises over the same Taipei week as the global
+leaderboard. In Max Set, switch between push-up and squat personal bests. Both include qualifying results before joining.
 Ties share a rank. Members without a positive Max Set record appear unranked.
 Reopen the group to refresh standings after someone else works out.
 Members can leave and rejoin. Only the owner can delete a group. Startup
@@ -41,7 +41,7 @@ removes the group and its memberships while preserving all workout records.
 - **Normal Workout:** train at your pace with unlimited rest; press Finish when done.
 - **Max Set:** complete your first rep within 20 seconds, then each next rep within 5 seconds.
 - **Saved progress:** workout results, history, lifetime XP, and completed Max Set personal bests.
-- **Dashboard:** recent workouts, total valid push-ups, and weekly progress.
+- **Dashboard:** recent workouts, separate rep totals and Max Set bests, weekly progress and streaks.
 - **Weekly leaderboard:** rank by earned XP, with equal XP sharing the same rank.
 - **Profile:** account details and an optional, editable NTHU department.
 
@@ -58,7 +58,7 @@ it; it is never guessed or discarded. Credentials, sessions, workouts, and XP
 are untouched by this conversion. Back up an existing database with
 `uv run python -m backend.backup /path/to/new-backup.db` before upgrading.
 
-Completed workouts earn **10 XP per accepted push-up**. A zero-rep workout can
+Completed workouts earn **10 XP per accepted rep of either exercise**. A zero-rep workout can
 be saved and earns zero XP. Interrupted Max Sets earn no XP or personal best.
 Max Sets are interrupted by a dropped workout connection or prolonged tracking
 loss, so keep the workout page open while exercising.
@@ -79,7 +79,7 @@ landmarks and confidence values to Python, which validates posture and counts a
 stable top–bottom–top movement as one repetition. Python also controls workout
 deadlines, finalization, XP, and personal-best eligibility.
 
-The counter follows one consistently visible arm; a sufficiently confident second
+The push-up counter follows one consistently visible arm. A sufficiently confident second
 arm also checks symmetry. Endpoint confirmation requires at least two observations
 spanning 80 ms. Small angle jitter can preserve pending evidence, but does not
 replace the required depth or extension observations. A brief missing-landmark
@@ -88,13 +88,25 @@ it cannot establish a new phase or earn a rep. Observed invalid posture or longe
 tracking loss requires starting again from the top. Frozen camera frames are not
 resent as new observations.
 
-Detector parameters live in `backend/rep_counter.py`; Max Set deadlines remain
+Push-up parameters live in `backend/rep_counter.py`; Max Set deadlines remain
 in `backend/workouts.py`. Only accepted reps renew the five-second deadline.
 The workout **Details** panel shows the server's measured arm, elbow/body angles,
 and movement phase to help distinguish missed depth, extension, and tracking loss.
 These are camera estimates, not professional form assessments.
 
-When checking tracker changes on a phone, first use Normal Workout and manually
+The server selects one detector per session using the saved exercise. For
+squats, stand sideways with your full body in frame, including shoulders,
+hips, knees and feet. Start upright, lower to depth, then stand fully again.
+**Details** shows the measured leg and knee angle. Both exercises count
+toward the same streak, with at most one qualifying day per Taipei date.
+
+Startup and `python -m backend.init_db` check both workout tables and add
+missing exercise columns with a push-up default. Back up first. Read the
+[squat amendment and calibration guide](docs/SQUATS.md) for thresholds,
+migration and rollback details and the physical-device test sheet. The
+public site may run an earlier version until this change is released.
+
+When checking push-up tracker changes on a phone, first use Normal Workout and manually
 compare ten controlled reps and ten quicker reps with the displayed count. Also
 try shallow reps, a top hold, and briefly moving out of view: none should create
 extra reps. Then try Max Set, confirming that each accepted rep renews the timer
@@ -221,6 +233,5 @@ scripts/       Pose asset preparation, source measurement, local smoke test
 Dockerfile     Reproducible frontend build and Python runtime
 ```
 
-RepsCV currently supports push-ups in Normal Workout and Max Set modes. Pose
-checks are camera-based estimates; automated tests verify defined movement and
-session rules, rather than establishing a real-world accuracy percentage.
+Both exercises support Normal Workout and Max Set. Automated checks use
+simulated movement. Camera accuracy needs separate physical-device testing.

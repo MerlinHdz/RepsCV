@@ -189,6 +189,15 @@
 .mode-options button > span:nth-last-child(2) { max-width: 15rem; color: var(--muted); font-size: .82rem; }
 .mode-arrow { position: absolute; right: 20px; bottom: 17px; color: var(--accent); font-size: 1.8rem; }
 
+.exercise-picker { display: flex; gap: 8px; margin-bottom: 16px; }
+.exercise-picker button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); font-weight: 750; }
+.exercise-picker button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.workout-item-main .exercise-name { color: var(--aqua); font-weight: 750; }
+.workout-select .mode-options { margin-top: 16px; }
+.workout-select .mode-options button { min-height: 164px; padding: 16px; }
+.workout-select .mode-options button > span:nth-last-child(2) { padding-right: 16px; }
+.stat-card > strong + small { margin-top: 6px; font-size: .78rem; }
+
 /* Focused camera workspace: metrics and controls share the viewport. */
 .app-shell--workout { --workout-header-height: 56px; }
 .app-shell--workout .app-header { height: var(--workout-header-height); }

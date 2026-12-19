@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from backend.database import User, Workout, WorkoutSession, XPTransaction
-from backend.workouts import iso, result_payload
+from backend.workouts import iso, personal_bests, result_payload
 
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -81,10 +81,13 @@ def dashboard(session_factory, user: User, now_utc: datetime) -> dict:
                               .where(XPTransaction.user_id == user.id,
                                      XPTransaction.created_at >= week_start,
                                      XPTransaction.created_at < week_end))
-        total_reps = db.scalar(select(func.coalesce(func.sum(Workout.rep_count), 0))
-                               .where(Workout.user_id == user.id))
-        personal_best = db.scalar(select(func.max(Workout.rep_count)).where(
-            Workout.user_id == user.id, Workout.mode == "max_set", Workout.rep_count > 0))
+        totals = dict(db.execute(
+            select(Workout.exercise_type, func.sum(Workout.rep_count))
+            .where(Workout.user_id == user.id).group_by(Workout.exercise_type)
+        ).all())
+        records = {row.exercise_type: row.reps for row in db.execute(
+            personal_bests().where(Workout.user_id == user.id)
+        )}
         completions = db.scalars(
             select(Workout.completed_at)
             .join(WorkoutSession, WorkoutSession.id == Workout.session_id)
@@ -96,8 +99,10 @@ def dashboard(session_factory, user: User, now_utc: datetime) -> dict:
             "username": user.username,
             "lifetime_xp": int(lifetime_xp),
             "weekly_xp": int(weekly_xp),
-            "total_pushups": int(total_reps),
-            "max_set_personal_best": personal_best,
+            "total_pushups": totals.get("pushup", 0),
+            "total_squats": totals.get("squat", 0),
+            "max_set_personal_best": records.get("pushup"),
+            "squat_max_set_personal_best": records.get("squat"),
             "recent_workouts": _saved_workouts(db, user.id, limit=5),
             "week_start": iso(week_start),
             "week_end": iso(week_end),

@@ -1,7 +1,7 @@
 import { api, type ActiveWorkout, type User } from '../api'
 import ActivityStreak from '../components/ActivityStreak'
 import WorkoutItem from '../components/WorkoutItem'
-import { taiwanWeekLabel } from '../format'
+import { exerciseLabel, taiwanWeekLabel } from '../format'
 import { useResource } from '../useResource'
 
 type Props = {
@@ -32,7 +32,7 @@ export default function Dashboard({ user, activeWorkout, onStart, onHistory, onR
       </div>}
 
       <button className="start-hero" type="button" onClick={activeWorkout ? onResume : onStart}>
-        <span className="start-hero-top">PUSH-UPS · LIVE TRACKING</span>
+        <span className="start-hero-top">{activeWorkout ? exerciseLabel(activeWorkout.exercise) : 'Push-ups + squats'} · Live tracking</span>
         <span className="start-hero-main">{activeWorkout ? 'Resume workout' : 'Start workout'} <span aria-hidden="true">↗</span></span>
         <span className="start-hero-foot">{activeWorkout ? 'Pick up your active session' : 'Show up. Do the work. Own the result.'}</span>
       </button>
@@ -45,8 +45,8 @@ export default function Dashboard({ user, activeWorkout, onStart, onHistory, onR
         <div className="stat-grid">
           <div className="stat-card stat-card-primary"><span>Lifetime XP</span><strong>{data.lifetime_xp.toLocaleString()}</strong><small>earned from finished workouts</small></div>
           <div className="stat-card"><span>This week</span><strong>{data.weekly_xp.toLocaleString()} <small>XP</small></strong><small>{taiwanWeekLabel(data.week_start, data.week_end)} · Taipei</small></div>
-          <div className="stat-card"><span>Total push-ups</span><strong>{data.total_pushups.toLocaleString()}</strong><small>valid reps on record</small></div>
-          <div className="stat-card"><span>Max Set PB</span><strong>{data.max_set_personal_best ?? '—'}</strong><small>{data.max_set_personal_best === null ? 'Your first Max Set is waiting' : 'most reps in one set'}</small></div>
+          <div className="stat-card"><span>Total push-ups</span><strong>{data.total_pushups.toLocaleString()}</strong><small>Max Set PB · {data.max_set_personal_best ?? '—'}</small></div>
+          <div className="stat-card"><span>Total squats</span><strong>{data.total_squats.toLocaleString()}</strong><small>Max Set PB · {data.squat_max_set_personal_best ?? '—'}</small></div>
         </div>
         <div className="weekly-strip">
           <div><strong>{data.weekly_xp.toLocaleString()} XP</strong><span>earned this Taiwan week</span></div>

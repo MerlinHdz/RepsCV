@@ -56,8 +56,8 @@ class ApiCase(unittest.TestCase):
     def post(self, path, body=None):
         return self.client.post(path, json=body, headers={"X-CSRF-Token": self.csrf})
 
-    def start(self, mode="normal"):
-        response = self.post("/api/workouts/start", {"exercise": "pushup", "mode": mode})
+    def start(self, mode="normal", exercise="pushup"):
+        response = self.post("/api/workouts/start", {"exercise": exercise, "mode": mode})
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["id"]
 
