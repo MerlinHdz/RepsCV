@@ -229,4 +229,5 @@ repscv.db-*
 .env.*
 !.env.example
 frontend/public/mediapipe/
-/docs
+/docs/*
+!/docs/SQUATS.md

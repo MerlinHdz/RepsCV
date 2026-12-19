@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PoseDetector from './PoseDetector'
-import { api, type ActiveWorkout, type Mode, type User, type WorkoutResult } from './api'
+import { api, type ActiveWorkout, type Exercise, type Mode, type User, type WorkoutResult } from './api'
 import { parseRoute, routeHash, type Route, type RouteName } from './route'
 import Auth from './screens/Auth'
 import Dashboard from './screens/Dashboard'
@@ -37,7 +37,7 @@ function App() {
   const [booting, setBooting] = useState(true)
   const [user, setUser] = useState<User | null>(null)
   const [activeWorkout, setActiveWorkout] = useState<ActiveWorkout | null>(null)
-  const [selectedMode, setSelectedMode] = useState<Mode | null>(null)
+  const [choice, setChoice] = useState<{ mode: Mode; exercise: Exercise } | null>(null)
   const [resultCache, setResultCache] = useState<WorkoutResult | null>(null)
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash || window.location.pathname))
   const routeRef = useRef(route)
@@ -60,7 +60,7 @@ function App() {
     }
     routeRef.current = next
     setRoute(next)
-    if (next.name !== 'workout') setSelectedMode(null)
+    if (next.name !== 'workout') setChoice(null)
     window.location.hash = routeHash(next)
     return true
   }, [updateActive])
@@ -83,7 +83,7 @@ function App() {
       }
       routeRef.current = next
       setRoute(next)
-      if (next.name !== 'workout') setSelectedMode(null)
+      if (next.name !== 'workout') setChoice(null)
     }
     window.addEventListener('hashchange', handleHash)
     return () => window.removeEventListener('hashchange', handleHash)
@@ -133,7 +133,7 @@ function App() {
     sessionStorage.removeItem('repscv_workout_id')
     setResultCache(saved)
     updateActive(null)
-    setSelectedMode(null)
+    setChoice(null)
     go({ name: 'result', sessionId: saved.session_id }, true)
   }, [go, updateActive])
 
@@ -148,12 +148,12 @@ function App() {
   }, [user, go, updateActive])
 
   const openWorkout = (sessionId: number) => go({ name: 'result', sessionId })
-  const startWorkout = () => { setSelectedMode(null); go({ name: 'workout' }) }
+  const startWorkout = () => { setChoice(null); go({ name: 'workout' }) }
 
   if (booting) return <main className="boot-screen" role="status"><span className="brand-mark">R<span>↗</span></span><p>Loading RepsCV…</p></main>
   if (!user) return <Auth onAuthenticated={onAuthenticated} />
 
-  const focusWorkout = route.name === 'workout' && (selectedMode !== null || activeWorkout !== null)
+  const focusWorkout = route.name === 'workout' && (choice !== null || activeWorkout !== null)
   return <div className={`app-shell${focusWorkout ? ' app-shell--workout' : ''}`}>
     <header className="app-header">
       <button type="button" className="brand-button" onClick={() => go({ name: 'dashboard' })} aria-label="RepsCV dashboard"><span className="brand-mark">R<span>↗</span></span><span>RepsCV</span></button>
@@ -170,11 +170,12 @@ function App() {
         ? <GroupDetailScreen key={route.groupId} id={route.groupId} user={user} onBack={() => go({ name: 'groups' })} />
         : <Groups csrf={user.csrf_token} onOpen={groupId => go({ name: 'groups', groupId })} />)}
       {route.name === 'profile' && <Profile user={user} onUpdate={setUser} onLogout={logout} />}
-      {route.name === 'workout' && (selectedMode || activeWorkout
-        ? <PoseDetector key={selectedMode ?? activeWorkout?.id} mode={selectedMode ?? activeWorkout!.mode}
-            csrfToken={user.csrf_token} resume={selectedMode ? undefined : activeWorkout ?? undefined}
-            onSessionStarted={updateActive} onResult={onResult} onBack={() => setSelectedMode(null)} />
-        : <WorkoutSelect onSelect={setSelectedMode} onBack={() => go({ name: 'dashboard' })} />)}
+      {route.name === 'workout' && (choice || activeWorkout
+        ? <PoseDetector key={choice?.mode ?? activeWorkout?.id} mode={choice?.mode ?? activeWorkout!.mode}
+            exercise={choice?.exercise ?? activeWorkout?.exercise ?? 'pushup'}
+            csrfToken={user.csrf_token} resume={choice ? undefined : activeWorkout ?? undefined}
+            onSessionStarted={updateActive} onResult={onResult} onBack={() => setChoice(null)} />
+        : <WorkoutSelect onSelect={setChoice} onBack={() => go({ name: 'dashboard' })} />)}
       {route.name === 'result' && route.sessionId && <ResultRoute key={route.sessionId}
         sessionId={route.sessionId} initial={resultCache} onDashboard={() => go({ name: 'dashboard' })}
         onLeaderboard={() => go({ name: 'leaderboard' })}

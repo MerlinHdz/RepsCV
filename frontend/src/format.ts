@@ -1,4 +1,4 @@
-import type { WorkoutResult } from './api'
+import type { Exercise, WorkoutResult } from './api'
 
 export function workoutDate(value: string | null): string {
   if (!value) return 'Date unavailable'
@@ -14,6 +14,10 @@ export function taiwanWeekLabel(start: string, end: string): string {
   })
   const lastDay = new Date(new Date(end).getTime() - 24 * 60 * 60 * 1000)
   return `${formatter.format(new Date(start))} – ${formatter.format(lastDay)}`
+}
+
+export function exerciseLabel(exercise: Exercise = 'pushup') {
+  return exercise === 'squat' ? 'Squats' : 'Push-ups'
 }
 
 export function workoutTitle(workout: WorkoutResult): string {

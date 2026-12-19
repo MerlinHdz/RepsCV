@@ -1,9 +1,10 @@
+export type Exercise = 'pushup' | 'squat'
 export type Mode = 'normal' | 'max_set'
 export type DepartmentOption = { value: string; label: string }
-export type ActiveWorkout = { id: number; mode: Mode; rep_count: number; status: string; started_at: string }
+export type ActiveWorkout = { id: number; exercise?: Exercise; mode: Mode; rep_count: number; status: string; started_at: string }
 export type User = { id: number; username: string; department: string | null; csrf_token: string; active_workout?: ActiveWorkout | null }
 export type WorkoutResult = {
-  type: 'workout_result'; session_id: number; mode: Mode; status: 'completed' | 'interrupted'
+  type: 'workout_result'; session_id: number; exercise?: Exercise; mode: Mode; status: 'completed' | 'interrupted'
   rep_count: number; duration_ms: number | null; xp_earned: number
   new_personal_best: boolean; completed_at: string | null
 }
@@ -13,6 +14,8 @@ export type DashboardSummary = {
   lifetime_xp: number
   weekly_xp: number
   total_pushups: number
+  total_squats: number
+  squat_max_set_personal_best: number | null
   max_set_personal_best: number | null
   current_streak_days: number
   active_today: boolean
@@ -40,7 +43,7 @@ export type GroupDetail = GroupSummary & {
 export type MaxSetEntry = {
   rank: number | null; user_id: number; username: string; rep_count: number | null; is_current_user: boolean
 }
-export type GroupRankings = { weekly: WeeklyLeaderboard; max_set: MaxSetEntry[] }
+export type GroupRankings = { weekly: WeeklyLeaderboard; max_set: MaxSetEntry[]; squat_max_set: MaxSetEntry[] }
 
 async function request<T>(path: string, method = 'GET', body?: unknown, csrfToken?: string): Promise<T> {
   const response = await fetch(path, {
@@ -69,7 +72,7 @@ export const api = {
   login: (username: string, password: string) => request<User>('/api/auth/login', 'POST', { username, password }),
   logout: (csrf: string) => request('/api/auth/logout', 'POST', undefined, csrf),
   profile: (department: string, csrf: string) => request('/api/profile', 'PATCH', { department: department || null }, csrf),
-  start: (mode: Mode, csrf: string) => request<StartResponse>('/api/workouts/start', 'POST', { exercise: 'pushup', mode }, csrf),
+  start: (mode: Mode, csrf: string, exercise: Exercise = 'pushup') => request<StartResponse>('/api/workouts/start', 'POST', { exercise, mode }, csrf),
   finish: (id: number, csrf: string) => request<WorkoutResult>(`/api/workouts/${id}/finish`, 'POST', undefined, csrf),
   status: (id: number) => request<ActiveWorkout | WorkoutResult>(`/api/workouts/${id}`),
   history: () => request<WorkoutResult[]>('/api/workouts'),

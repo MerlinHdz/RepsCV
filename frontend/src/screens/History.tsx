@@ -8,7 +8,7 @@ export default function History({ onStart, onOpenWorkout }: Props) {
   const { data, loading, error, retry } = useResource(api.history)
   return (
     <div className="screen">
-      <div className="screen-heading"><p className="eyebrow">The training log</p><h1>Every rep<br /><em>counts.</em></h1><p>Your completed push-up workouts, newest first. Times use your device’s timezone.</p></div>
+      <div className="screen-heading"><p className="eyebrow">The training log</p><h1>Every rep<br /><em>counts.</em></h1><p>Your completed workouts, newest first. Times use your device’s timezone.</p></div>
       {loading && <div className="loading-card" role="status">Loading workout history…</div>}
       {error && <div className="error-card" role="alert"><p>Could not load history: {error}</p><button type="button" onClick={retry}>Try again</button></div>}
       {data && <>

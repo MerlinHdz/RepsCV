@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import timezone
 import math
 import time
+from typing import Protocol
 
 from fastapi import HTTPException, WebSocketDisconnect
 from sqlalchemy import func, select
@@ -12,6 +13,38 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from backend.database import Workout, WorkoutSession, XPTransaction, utcnow
 from backend.rep_counter import RepCounter
+from backend.squat_counter import SquatCounter
+
+
+class ExerciseDetector(Protocol):
+    """State owned by one workout. Only accepted reps survive a process restart."""
+
+    reps: int
+
+    def update(self, frame: dict, now: float) -> dict: ...
+
+    def error_response(self, message: str) -> dict: ...
+
+    def on_disconnect(self) -> None: ...
+
+
+DETECTORS: dict[str, type[ExerciseDetector]] = {"pushup": RepCounter, "squat": SquatCounter}
+
+
+def detector_for(session: WorkoutSession) -> ExerciseDetector:
+    """Use the committed row for both a new session and a recovered Normal Workout."""
+    detector = DETECTORS[session.exercise_type]()
+    detector.reps = session.rep_count
+    return detector
+
+
+def personal_bests():
+    """One eligible record per user and exercise. Callers can restrict the input rows."""
+    return (select(Workout.user_id, Workout.exercise_type, func.max(Workout.rep_count).label("reps"))
+            .join(WorkoutSession, Workout.session_id == WorkoutSession.id)
+            .where(Workout.mode == "max_set", Workout.rep_count > 0,
+                   WorkoutSession.status == "completed")
+            .group_by(Workout.user_id, Workout.exercise_type))
 
 
 @dataclass(frozen=True)
@@ -32,7 +65,7 @@ class SystemClock:
 class Runtime:
     user_id: int
     mode: str
-    counter: RepCounter
+    counter: ExerciseDetector
     started_mono: float
     deadline_mono: float | None
     last_good_mono: float
@@ -53,7 +86,7 @@ def iso(value):
 def result_payload(session, workout=None, xp=None):
     return {
         "type": "workout_result", "session_id": session.id,
-        "mode": session.mode, "status": session.status,
+        "exercise": session.exercise_type, "mode": session.mode, "status": session.status,
         "rep_count": session.rep_count,
         "duration_ms": workout.duration_ms if workout else session.duration_ms,
         "xp_earned": xp.amount if xp else 0,
@@ -69,9 +102,9 @@ def validate_pose_message(message):
     aspect, points = message.get("aspect_ratio"), message.get("points")
     if type(sequence) is not int or sequence < 0 or type(timestamp) not in (int, float):
         return False
-    if not math.isfinite(timestamp) or timestamp < 0:
+    if timestamp < 0 or (type(timestamp) is float and not math.isfinite(timestamp)):
         return False
-    if type(aspect) not in (int, float) or not math.isfinite(aspect) or not 0.3 <= aspect <= 4:
+    if type(aspect) not in (int, float) or not 0.3 <= aspect <= 4:
         return False
     return points is None or (isinstance(points, dict) and len(points) <= 33)
 
@@ -100,7 +133,7 @@ class WorkoutManager:
                 WorkoutSession.user_id == user_id, WorkoutSession.status == "active"))
             if row is None:
                 return None
-            return {"id": row.id, "mode": row.mode, "rep_count": row.rep_count,
+            return {"id": row.id, "exercise": row.exercise_type, "mode": row.mode, "rep_count": row.rep_count,
                     "status": row.status, "started_at": iso(row.started_at)}
 
     def _runtime(self, row):
@@ -109,13 +142,13 @@ class WorkoutManager:
             now = self.clock.monotonic()
             started = row.started_at.replace(tzinfo=timezone.utc)
             elapsed = max(0.0, (self.clock.utcnow() - started).total_seconds())
-            counter = RepCounter()
-            counter.reps = row.rep_count
-            runtime = Runtime(row.user_id, row.mode, counter, now - elapsed, None, now)
+            runtime = Runtime(row.user_id, row.mode, detector_for(row), now - elapsed, None, now)
             self.runtimes[row.id] = runtime
         return runtime
 
-    async def start(self, user_id, mode):
+    async def start(self, user_id, mode, exercise="pushup"):
+        if exercise not in DETECTORS:
+            raise HTTPException(422, "Choose push-ups or squats.")
         if mode not in ("normal", "max_set"):
             raise HTTPException(422, "Mode must be normal or max_set.")
         async with self.start_lock:
@@ -123,7 +156,7 @@ class WorkoutManager:
                 if db.scalar(select(WorkoutSession.id).where(
                     WorkoutSession.user_id == user_id, WorkoutSession.status == "active")):
                     raise HTTPException(409, "Finish the active workout first.")
-                row = WorkoutSession(user_id=user_id, exercise_type="pushup", mode=mode,
+                row = WorkoutSession(user_id=user_id, exercise_type=exercise, mode=mode,
                                      status="active", started_at=self.clock.utcnow(), rep_count=0)
                 db.add(row)
                 try:
@@ -134,11 +167,11 @@ class WorkoutManager:
                 db.refresh(row)
                 now = self.clock.monotonic()
                 deadline = now + self.limits.first_rep_seconds if mode == "max_set" else None
-                runtime = Runtime(user_id, mode, RepCounter(), now, deadline, now)
+                runtime = Runtime(user_id, mode, detector_for(row), now, deadline, now)
                 self.runtimes[row.id] = runtime
                 if mode == "max_set":
                     runtime.timer = asyncio.create_task(self._timer(row.id, user_id))
-                return {"id": row.id, "mode": mode, "status": "active", "rep_count": 0,
+                return {"id": row.id, "exercise": row.exercise_type, "mode": mode, "status": "active", "rep_count": 0,
                         "started_at": iso(row.started_at),
                         "remaining_ms": round((deadline - now) * 1000) if deadline else None}
 
@@ -201,6 +234,7 @@ class WorkoutManager:
             if runtime.socket is not socket:
                 return
             runtime.socket = None
+            runtime.counter.on_disconnect()
         if runtime.mode == "max_set":
             await self.finish(user_id, session_id, "interrupted")
 
@@ -243,7 +277,8 @@ class WorkoutManager:
                         "rep_accepted": rep_accepted,
                         "phase": result["state"], "tracking": result["tracking"],
                         "form_valid": result["form_valid"], "feedback": result["feedback"],
-                        "elbow_angle": result["elbow_angle"], "body_angle": result["body_angle"],
+                        "exercise": row.exercise_type, "knee_angle": result.get("knee_angle"),
+                        "elbow_angle": result.get("elbow_angle"), "body_angle": result.get("body_angle"),
                         "measured_side": result["measured_side"],
                         "elapsed_ms": round((now - runtime.started_mono) * 1000),
                         "remaining_ms": max(0, round((runtime.deadline_mono - now) * 1000))
@@ -276,11 +311,14 @@ class WorkoutManager:
                 row.duration_ms = max(0, round((now - runtime.started_mono) * 1000))
                 workout = xp = None
                 if completed:
-                    previous_pb = db.scalar(select(func.max(Workout.rep_count)).where(
-                        Workout.user_id == user_id, Workout.mode == "max_set")) or 0
-                    new_pb = runtime.mode == "max_set" and row.rep_count > previous_pb
+                    new_pb = False
+                    if runtime.mode == "max_set" and row.rep_count > 0:
+                        previous = db.execute(personal_bests().where(
+                            Workout.user_id == user_id, Workout.exercise_type == row.exercise_type
+                        )).one_or_none()
+                        new_pb = previous is None or row.rep_count > previous.reps
                     workout = Workout(session_id=session_id, user_id=user_id,
-                                      exercise_type="pushup", mode=runtime.mode,
+                                      exercise_type=row.exercise_type, mode=runtime.mode,
                                       rep_count=row.rep_count,
                                       duration_ms=row.duration_ms,
                                       completed_at=row.ended_at, new_personal_best=new_pb)
@@ -320,5 +358,5 @@ class WorkoutManager:
                 raise HTTPException(404, "Workout not found.")
             if row.status != "active":
                 return result_payload(row, *self._saved(db, session_id))
-            return {"id": row.id, "mode": row.mode, "status": row.status,
+            return {"id": row.id, "exercise": row.exercise_type, "mode": row.mode, "status": row.status,
                     "rep_count": row.rep_count, "started_at": iso(row.started_at)}

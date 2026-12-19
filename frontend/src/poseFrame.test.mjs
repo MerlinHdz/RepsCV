@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { poseFrame } from './poseFrame.ts'
+import { poseFrame, previewFraming } from './poseFrame.ts'
 
 test('serializes only the landmarks needed by Python and preserves confidence', () => {
   const landmarks = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0.1 }))
@@ -14,4 +14,17 @@ test('serializes only the landmarks needed by Python and preserves confidence', 
 
 test('reports missing pose explicitly', () => {
   assert.deepEqual(poseFrame(undefined, 4 / 3), { aspect_ratio: 4 / 3, landmarks: null })
+})
+
+test('squat framing needs one complete leg and torso, without requiring arms', () => {
+  const body = Array.from({ length: 33 }, () => ({ x: .5, y: .2, visibility: 0 }))
+  for (const index of [12, 24, 26, 28]) body[index].visibility = .9
+  assert.equal(previewFraming(body, 'squat'), 'framed')
+  assert.equal(previewFraming(body, 'pushup'), 'partial')
+  const frame = poseFrame(body, 9/16, 'squat')
+  assert.equal(Object.keys(frame.landmarks).length, 8)
+  assert.equal(frame.landmarks.right_knee.visibility, .9)
+  assert.equal(frame.aspect_ratio, 9/16)
+  body[26].visibility = .1
+  assert.equal(previewFraming(body, 'squat'), 'partial')
 })

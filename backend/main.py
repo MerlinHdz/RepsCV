@@ -23,7 +23,7 @@ from backend.config import Settings
 from backend.rate_limit import AuthThrottle
 from backend.frontend import install_frontend
 
-from backend.database import Base, LoginSession, User, make_database, utcnow
+from backend.database import initialize_schema, LoginSession, User, make_database, utcnow
 from backend.departments import department_options, normalize_existing_departments, validate_department
 from backend.statistics import dashboard as dashboard_summary, weekly_leaderboard, workout_history
 from backend.workouts import WorkoutLimits, WorkoutManager, validate_pose_message
@@ -45,7 +45,7 @@ class ProfileUpdate(BaseModel):
 
 
 class WorkoutStart(BaseModel):
-    exercise: str
+    exercise: str = "pushup"
     mode: str
 
 
@@ -62,7 +62,7 @@ def create_app(database_url=None, clock=None, limits=None):
     @asynccontextmanager
     async def lifespan(application):
         if not settings.maintenance:
-            Base.metadata.create_all(engine)
+            initialize_schema(engine)
             normalize_existing_departments(session_factory)
             manager.recover_startup()
         yield
@@ -225,9 +225,7 @@ def create_app(database_url=None, clock=None, limits=None):
     async def start_workout(body: WorkoutStart, request: Request):
         user, login_session = auth(request)
         csrf(request, login_session)
-        if body.exercise != "pushup":
-            raise HTTPException(422, "Only pushup is supported.")
-        return await manager.start(user.id, body.mode)
+        return await manager.start(user.id, body.mode, body.exercise)
 
     @application.post("/api/workouts/{session_id}/finish")
     async def finish_workout(session_id: int, request: Request):
@@ -324,7 +322,7 @@ def create_app(database_url=None, clock=None, limits=None):
                 else:
                     try:
                         message = json.loads(raw)
-                    except json.JSONDecodeError:
+                    except (ValueError, RecursionError):
                         message = None
                     response = await manager.update(user.id, session_id, message)
                 async with runtime.send_lock:

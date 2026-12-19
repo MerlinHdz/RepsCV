@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DrawingUtils, FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'
-import { api, type ActiveWorkout, type Mode, type StartResponse, type WorkoutResult } from './api'
+import { api, type ActiveWorkout, type Exercise, type Mode, type StartResponse, type WorkoutResult } from './api'
+import { exerciseLabel } from './format'
 import { poseFrame, previewFraming } from './poseFrame'
 import { useRepFeedback } from './useRepFeedback'
 import { endLabel, formatDuration, modeLabel } from './sessionUi'
@@ -8,6 +9,7 @@ import './App.css'
 
 type Props = {
   mode: Mode
+  exercise?: Exercise
   csrfToken: string
   resume?: ActiveWorkout
   onResult: (result: WorkoutResult) => void
@@ -19,17 +21,24 @@ type Update = {
   type: string; rep_count?: number; rep_accepted?: boolean; phase?: string; tracking?: string
   form_valid?: boolean; feedback?: string; elapsed_ms?: number
   remaining_ms?: number | null
-  elbow_angle?: number | null; body_angle?: number | null; measured_side?: string | null
+  knee_angle?: number | null; elbow_angle?: number | null; body_angle?: number | null; measured_side?: string | null
 }
 
-const framingGuide = 'Set your phone to the side. Keep your full body in view.'
+const phaseLabels: Record<string, string> = {
+  UP: 'At top', DOWN: 'At bottom', DESCENDING: 'Lowering', ASCENDING: 'Rising',
+}
 
 function workoutSocketUrl(id: number) {
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${scheme}//${window.location.host}/ws/workouts/${id}`
 }
 
-export default function PoseDetector({ mode, csrfToken, resume, onResult, onSessionStarted, onBack }: Props) {
+export default function PoseDetector({ mode, exercise: selected, csrfToken, resume, onResult, onSessionStarted, onBack }: Props) {
+  const exercise = resume?.exercise ?? selected ?? 'pushup'
+  const squat = exercise === 'squat'
+  const framingGuide = squat
+    ? 'Stand sideways. Step back so your full body, hips, knees and feet stay in view.'
+    : 'Set your phone to the side. Keep your full body in view.'
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -62,7 +71,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
   const [formValid, setFormValid] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [remaining, setRemaining] = useState<number | null>(null)
-  const [measurement, setMeasurement] = useState<Pick<Update, 'elbow_angle' | 'body_angle' | 'measured_side'> | null>(null)
+  const [measurement, setMeasurement] = useState<Pick<Update, 'knee_angle' | 'elbow_angle' | 'body_angle' | 'measured_side'> | null>(null)
 
   const releaseResources = useCallback(() => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
@@ -178,7 +187,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
           setTracking(data.tracking ?? 'Unknown')
           setFormValid(Boolean(data.form_valid))
           setFeedback(data.feedback ?? '')
-          setMeasurement({ elbow_angle: data.elbow_angle, body_angle: data.body_angle, measured_side: data.measured_side })
+          setMeasurement({ knee_angle: data.knee_angle, elbow_angle: data.elbow_angle, body_angle: data.body_angle, measured_side: data.measured_side })
           if (data.remaining_ms !== null && data.remaining_ms !== undefined) {
             deadlineViewRef.current = Date.now() + data.remaining_ms
             setRemaining(data.remaining_ms)
@@ -274,7 +283,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
             lastVideoTime = video.currentTime
             const now = performance.now()
             const result = model.detectForVideo(video, now)
-            setFraming(previewFraming(result.landmarks[0]))
+            setFraming(previewFraming(result.landmarks[0], exercise))
             const canvas = canvasRef.current
             if (canvas) {
               if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth
@@ -291,7 +300,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
             }
             const socket = socketRef.current
             if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount === 0 && now - lastSentRef.current >= 80) {
-              const pose = poseFrame(result.landmarks[0], video.videoWidth / video.videoHeight)
+              const pose = poseFrame(result.landmarks[0], video.videoWidth / video.videoHeight, exercise)
               socket.send(JSON.stringify({ type: 'landmarks', sequence: sequenceRef.current++,
                 timestamp_ms: now, aspect_ratio: pose.aspect_ratio, points: pose.landmarks }))
               lastSentRef.current = now
@@ -330,7 +339,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
     try {
       let current = session
       if (!current) {
-        current = await api.start(mode, csrfToken)
+        current = await api.start(mode, csrfToken, exercise)
         onSessionStarted?.(current)
         sessionStorage.setItem('repscv_workout_id', String(current.id))
         if (generation !== sessionGeneration.current) return
@@ -376,7 +385,7 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
   return (
     <main className="detector">
       <header className="workout-heading">
-        <div><p className="eyebrow">Push-ups · {session ? 'In progress' : 'Camera setup'}</p><h1>{modeLabel(mode)}</h1></div>
+        <div><p className="eyebrow">{exerciseLabel(exercise)} · {session ? 'In progress' : 'Camera setup'}</p><h1>{modeLabel(mode)}</h1></div>
         <label className="rep-cues">
           <input type="checkbox" checked={cues.enabled} onChange={(event) => cues.setPreference(event.target.checked)} />
           Sound &amp; haptics
@@ -395,10 +404,11 @@ export default function PoseDetector({ mode, csrfToken, resume, onResult, onSess
           <dl>
             <div><dt>Session</dt><dd>{status}</dd></div>
             <div><dt>Tracking</dt><dd>{tracking}</dd></div>
-            <div><dt>Movement</dt><dd>{phase === 'UNKNOWN' ? 'Get ready' : phase === 'UP' ? 'At top' : 'At bottom'}</dd></div>
+            <div><dt>Movement</dt><dd>{phaseLabels[phase] ?? 'Get ready'}</dd></div>
             <div><dt>Form</dt><dd>{formValid ? 'Valid' : 'Needs attention'}</dd></div>
-            <div><dt>Measured arm</dt><dd>{measurement?.measured_side ?? '—'}</dd></div>
-            <div><dt>Elbow / body</dt><dd>{measurement?.elbow_angle == null ? '—' : `${measurement.elbow_angle}°`} / {measurement?.body_angle == null ? '—' : `${measurement.body_angle}°`}</dd></div>
+            <div><dt>Measured {squat ? 'leg' : 'arm'}</dt><dd>{measurement?.measured_side ?? '—'}</dd></div>
+            {squat ? <div><dt>Knee</dt><dd>{measurement?.knee_angle == null ? '—' : `${measurement.knee_angle}°`}</dd></div>
+              : <div><dt>Elbow / body</dt><dd>{measurement?.elbow_angle == null ? '—' : `${measurement.elbow_angle}°`} / {measurement?.body_angle == null ? '—' : `${measurement.body_angle}°`}</dd></div>}
           </dl>
         </details>
       </div>

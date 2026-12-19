@@ -14,16 +14,16 @@ from backend.test_helpers import ApiCase
 UTC = timezone.utc
 
 
-def save_workout(factory, user_id, completed_at, reps, mode="normal"):
+def save_workout(factory, user_id, completed_at, reps, mode="normal", exercise="pushup"):
     """Insert the same completed rows that the workout finalizer persists."""
     with factory() as db:
-        session = WorkoutSession(user_id=user_id, exercise_type="pushup", mode=mode,
+        session = WorkoutSession(user_id=user_id, exercise_type=exercise, mode=mode,
                                  status="completed", started_at=completed_at - timedelta(minutes=1),
                                  ended_at=completed_at, duration_ms=60000, rep_count=reps,
                                  tracking_status="tracked")
         db.add(session)
         db.flush()
-        workout = Workout(session_id=session.id, user_id=user_id, exercise_type="pushup",
+        workout = Workout(session_id=session.id, user_id=user_id, exercise_type=exercise,
                           mode=mode, rep_count=reps, duration_ms=60000,
                           completed_at=completed_at,
                           new_personal_best=mode == "max_set" and reps > 0)

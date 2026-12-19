@@ -1,5 +1,5 @@
 import type { WorkoutResult } from '../api'
-import { workoutDate, workoutTitle } from '../format'
+import { exerciseLabel, workoutDate, workoutTitle } from '../format'
 import { formatDuration } from '../sessionUi'
 
 type Props = {
@@ -23,7 +23,7 @@ export default function Results({ result, loading, error, onRetry, onDashboard, 
   return (
     <div className="screen results-screen" data-outcome={result.status}>
       <header className="result-hero">
-        <p className="eyebrow">{workoutTitle(result)}</p>
+        <p className="eyebrow">{exerciseLabel(result.exercise)} · {workoutTitle(result)}</p>
         <h1>{completed ? 'Workout complete' : 'Set interrupted'}</h1>
         {!completed && <p>This attempt earned no XP or personal best.</p>}
         {result.completed_at && <time dateTime={result.completed_at}>{workoutDate(result.completed_at)}</time>}
@@ -33,7 +33,7 @@ export default function Results({ result, loading, error, onRetry, onDashboard, 
         <div className={xp > 0 ? 'result-xp-earned' : undefined}><dt>XP earned</dt><dd>{xp}</dd></div>
         <div><dt>Duration</dt><dd>{formatDuration(result.duration_ms)}</dd></div>
       </dl>
-      {personalBest && <div className="pb-banner">✦ New Max Set personal best</div>}
+      {personalBest && <div className="pb-banner"><span>✦ New Max Set personal best</span> · {exerciseLabel(result.exercise)}</div>}
       <nav className="result-actions" aria-label="Workout result actions">
         <button type="button" onClick={onDashboard}>Dashboard</button>
         <button type="button" className="button-outline" onClick={onLeaderboard}>Leaderboard</button>
